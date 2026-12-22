@@ -30,6 +30,56 @@ public sealed partial class QueueWindow
         return steps;
     }
 
+    /// <summary>The metadata of a row that shows one of a loop's own steps (its loop's place in column 1, its own in 2).</summary>
+    const int InnerRow = -3;   // (-1: a lane's heading, -2: the empty list's guide lines)
+    static bool IsInner(TreeItem row) => (int)row.GetMetadata(0) == InnerRow;
+
+    /// <summary>The loop and the step a loop's row shows, while both are still there.</summary>
+    (Step Loop, Step Step)? InnerOf(TreeItem row)
+    {
+        if (!IsInner(row)) return null;
+        int at = (int)row.GetMetadata(1), j = (int)row.GetMetadata(2);
+        if (at < 0 || at >= _painted.Count || !Queue.Steps.Contains(_painted[at]) || _painted[at].Inner is not { } inner || j < 0 || j >= inner.Count) return null;
+        return (_painted[at], inner[j]);
+    }
+
+    /// <summary>
+    /// A loop's own steps that are selected (those of one loop, the first one's), in their order; null when a step of
+    /// the queue is selected too or none of a loop's are.
+    /// </summary>
+    (Step Loop, List<Step> Steps)? SelectedInner()
+    {
+        Step? loop = null;
+        var steps = new List<Step>();
+        foreach (TreeItem row in AllRows())
+        {
+            if (!Enumerable.Range(0, _table.Columns).Any(row.IsSelected)) continue;
+            if ((int)row.GetMetadata(0) >= 0) return null;
+            if (InnerOf(row) is not { } pair) continue;
+            loop ??= pair.Loop;
+            if (pair.Loop == loop) steps.Add(pair.Step);
+        }
+        return loop == null ? null : (loop, steps);
+    }
+
+    /// <summary>
+    /// These of a loop's own steps selected, the others not, the loop opened to show them. With <paramref name="open"/>
+    /// false (the list painted again) the same ones only, nothing opened or unselected.
+    /// </summary>
+    void SelectInner(Step loop, IReadOnlyCollection<Step> steps, bool open = true)
+    {
+        if (open) _table.DeselectAll();
+        _syncingRows = true;
+        foreach (TreeItem row in AllRows())
+            if (InnerOf(row) is { } pair && pair.Loop == loop && steps.Contains(pair.Step))
+            {
+                if (open) row.GetParent().Collapsed = false;
+                for (int c = 0; c < _table.Columns; c++) row.Select(c);
+            }
+        _syncingRows = false;
+        PaintLaneButton();
+    }
+
     /// <summary>The steps as the list was last painted (rows keep their place in it).</summary>
     List<Step> _painted = new();
 
@@ -135,7 +185,7 @@ public sealed partial class QueueWindow
             if (!GodotObject.IsInstanceValid(row)) continue;
             // A cell selected: the row is. Ctrl+click on a selected row only unselects (all of it). A plain click on the
             // focused row keeps it, though the Tree unselected its other cells.
-            bool on = (int)row.GetMetadata(0) >= 0
+            bool on = ((int)row.GetMetadata(0) >= 0 || IsInner(row))
                 && (seen.On || !_ctrlClick && row == focus && focusColumn >= 0 && row.IsSelected(focusColumn));
             for (int c = 0; c < _table.Columns; c++) { if (on) row.Select(c); else row.Deselect(c); }
         }
@@ -152,6 +202,14 @@ public sealed partial class QueueWindow
     void ListInput(InputEvent e)
     {
         if (e is InputEventMouseButton { Pressed: true } click) _ctrlClick = click.CtrlPressed || click.MetaPressed;
+        if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right } rightOn && _table.GetItemAtPosition(rightOn.Position) is { } innerRow && InnerOf(innerRow) is { } pair)
+        {
+            // A loop's own step: its own menu (edit, move, take out of the loop, remove).
+            if (!Enumerable.Range(0, _table.Columns).Any(innerRow.IsSelected)) SelectInner(pair.Loop, new[] { pair.Step });
+            _innerMenu.Popup(new Rect2I((Vector2I)(_table.GetScreenPosition() + rightOn.Position), Vector2I.Zero));
+            _table.AcceptEvent();
+            return;
+        }
         if (e is InputEventMouseButton { Pressed: true } press && _table.GetItemAtPosition(press.Position) is { } row && (int)row.GetMetadata(0) is int at && at >= 0)
         {
             bool selected = Enumerable.Range(0, _table.Columns).Any(row.IsSelected);
@@ -199,7 +257,42 @@ public sealed partial class QueueWindow
         }
     }
 
-    const int MenuRunFrom = 0, MenuEdit = 1, MenuCopy = 2, MenuPaste = 3, MenuDuplicate = 4, MenuSaveSelected = 5, MenuRemove = 6, MenuMoveTop = 7;
+    const int MenuRunFrom = 0, MenuEdit = 1, MenuCopy = 2, MenuPaste = 3, MenuDuplicate = 4, MenuSaveSelected = 5, MenuRemove = 6, MenuMoveTop = 7, MenuLoop = 8, MenuUngroup = 9;
+
+    PopupMenu _innerMenu = null!;
+    const int InnerEdit = 0, InnerUp = 1, InnerDown = 2, InnerOut = 3, InnerRemove = 4;
+
+    /// <summary>The right-click menu of a loop's own steps.</summary>
+    void BuildInnerMenu()
+    {
+        _innerMenu.AddItem(Lang.T("window.edit", "Edit"), InnerEdit);
+        _innerMenu.AddItem(Lang.T("window.move_up", "Move up"), InnerUp);
+        _innerMenu.AddItem(Lang.T("window.move_down", "Move down"), InnerDown);
+        _innerMenu.AddSeparator();
+        _innerMenu.AddItem(Lang.T("window.menu.out_of_loop", "Take out of the loop"), InnerOut);
+        _innerMenu.AddItem(Lang.T("window.remove", "Remove"), InnerRemove);
+        _innerMenu.IdPressed += id =>
+        {
+            switch ((int)id)
+            {
+                case InnerEdit: EditSelected(); break;
+                case InnerUp: MoveSelected(-1); break;
+                case InnerDown: MoveSelected(1); break;
+                case InnerOut: TakeOutOfLoop(); break;
+                case InnerRemove: RemoveSelected(); break;
+            }
+        };
+    }
+
+    /// <summary>The selected steps of a loop go back in the list, right after the loop.</summary>
+    void TakeOutOfLoop()
+    {
+        if (SelectedInner() is not { } sel) return;
+        List<Step> moved = Queue.MoveOutOfLoop(sel.Loop, sel.Steps, sel.Loop, after: true);
+        if (moved.Count == 0) { Say(Lang.T("window.loop_busy", "The loop is running: pause the queue first.")); return; }
+        SelectSteps(moved);
+        Say(Lang.P("window.out_of_loop", moved.Count, "Took {count} step out of the loop.", "Took {count} steps out of the loop."));
+    }
 
     void BuildStepMenu()
     {
@@ -212,6 +305,8 @@ public sealed partial class QueueWindow
         _stepMenu.AddItem(Lang.T("window.menu.duplicate", "Duplicate  (Ctrl+D)"), MenuDuplicate);
         _stepMenu.AddSeparator();
         _stepMenu.AddItem(Lang.T("window.menu.save_selected", "Save selected as a queue..."), MenuSaveSelected);
+        _stepMenu.AddItem(Lang.T("window.menu.loop", "Loop selected until..."), MenuLoop);
+        _stepMenu.AddItem(Lang.T("window.menu.ungroup", "Ungroup loop"), MenuUngroup);
         _stepMenu.AddItem(Lang.T("window.remove", "Remove"), MenuRemove);
         _stepMenu.IdPressed += id =>
         {
@@ -225,6 +320,8 @@ public sealed partial class QueueWindow
                 case MenuDuplicate: DuplicateSelected(); break;
                 case MenuSaveSelected: StartSaveSelected(); break;
                 case MenuRemove: RemoveSelected(); break;
+                case MenuLoop: StartLoop(); break;
+                case MenuUngroup: UngroupSelected(); break;
             }
         };
     }
@@ -238,14 +335,45 @@ public sealed partial class QueueWindow
         Enable(MenuEdit, count == 1);
         Enable(MenuPaste, s_clipboard.Count > 0);
         Enable(MenuMoveTop, TopAnchor(SelectedSteps()) != null);
+        Enable(MenuLoop, count > 0 && SelectedSteps().All(s => !s.IsLoop && !s.IsMember));
+        Enable(MenuUngroup, count == 1 && SelectedSteps()[0] is { IsLoop: true } loop && !(Queue.Running && loop.Run == RunState.Running));
         int remove = _stepMenu.GetItemIndex(MenuRemove);
         if (remove >= 0) _stepMenu.SetItemText(remove, count > 1 ? Lang.F("window.remove_n", "Remove ({count})", ("count", count)) : Lang.T("window.remove", "Remove"));
+    }
+
+    // ---------------------------------------------------------------- loops
+
+    /// <summary>The form set to "Loop until", for the steps selected in the list (they stay selected).</summary>
+    void StartLoop()
+    {
+        int count = SelectedSteps().Count;
+        if (_editing != null) EndEdit();
+        ShowStepForm();
+        _skillPick.Select(LoopAt);
+        _skillPick.EmitSignal(OptionButton.SignalName.ItemSelected, LoopAt);
+        Say(Lang.P("window.loop_choose_goal", count, "Choose how long to loop the selected step, then press Add.", "Choose how long to loop the {count} selected steps, then press Add."));
+    }
+
+    void UngroupSelected()
+    {
+        if (SelectedSteps() is not [{ IsLoop: true } loop]) return;
+        if (_editing == loop) EndEdit();
+        Queue.Unwrap(loop, out string message);
+        Say(message);
     }
 
     // ---------------------------------------------------------------- remove, move, lane
 
     void RemoveSelected()
     {
+        if (SelectedInner() is { } sel)
+        {
+            if (_editing != null && sel.Steps.Contains(_editing)) EndEdit();
+            int gone = Queue.RemoveInner(sel.Loop, sel.Steps);
+            Say(gone == 0 ? Lang.T("window.loop_busy", "The loop is running: pause the queue first.")
+                : Lang.P("window.removed_from_loop", gone, "Removed {count} step from the loop.", "Removed {count} steps from the loop."));
+            return;
+        }
         List<Step> steps = SelectedSteps();
         if (steps.Count == 0) { Say(Lang.T("window.select_step_first", "Select a step first.")); return; }
         if (steps.Count == 1) { Queue.RemoveAt(Queue.Steps.IndexOf(steps[0])); return; }
@@ -256,6 +384,11 @@ public sealed partial class QueueWindow
     /// <summary>Move up / down: one step as before; several move together, past the step before (or after) them in their lane.</summary>
     void MoveSelected(int by)
     {
+        if (SelectedInner() is { } sel)
+        {
+            if (Queue.ShiftInner(sel.Loop, sel.Steps, by)) SelectInner(sel.Loop, sel.Steps);
+            return;
+        }
         List<Step> steps = SelectedSteps();
         if (steps.Count <= 1)
         {
@@ -308,7 +441,7 @@ public sealed partial class QueueWindow
         if (steps.Count == 1)
         {
             Queue.SetLane(index, lane);
-            Say(Lang.F("window.step_now_lane", "Step {number} is now in lane {lane}.", ("number", index + 1), ("lane", lane)));
+            Say(Lang.F("window.step_now_lane", "Step {number} is now in lane {lane}.", ("number", Queue.NumberOf(Queue.Steps[index])), ("lane", lane)));
             SelectRow(Queue.Steps.IndexOf(steps[0]));
             return;
         }
@@ -327,8 +460,8 @@ public sealed partial class QueueWindow
     {
         List<Step> steps = SelectedSteps();
         if (steps.Count == 0) { Say(Lang.T("window.select_step_first", "Select a step first.")); return; }
-        s_clipboard = steps.Select(Queue.CopyOf).ToList();
-        Say(Lang.P("window.copied", steps.Count, "Copied {count} step: Paste puts it after the selected step.", "Copied {count} steps: Paste puts them after the selected step."));
+        s_clipboard = Queue.CopiesOf(steps);
+        Say(Lang.P("window.copied", s_clipboard.Count, "Copied {count} step: Paste puts it after the selected step.", "Copied {count} steps: Paste puts them after the selected step."));
     }
 
     void PasteAfterSelected()
@@ -350,7 +483,7 @@ public sealed partial class QueueWindow
         List<Step> steps = SelectedSteps();
         if (steps.Count == 0) { Say(Lang.T("window.select_step_first", "Select a step first.")); return; }
         List<Step> ordered = steps.OrderBy(s => Queue.Steps.IndexOf(s)).ToList();
-        List<Step> copies = ordered.Select(Queue.CopyOf).ToList();   // (each keeps its own lane)
+        List<Step> copies = Queue.CopiesOf(ordered);   // (each keeps its own lane)
         Queue.InsertSteps(Queue.Steps.IndexOf(ordered[^1]) + 1, copies);
         SelectSteps(copies);
         Say(Lang.P("window.duplicated", copies.Count, "Duplicated {count} step.", "Duplicated {count} steps."));
@@ -388,8 +521,22 @@ public sealed partial class QueueWindow
     /// <summary>A repaint that waited for the drag to end (the list is not rebuilt under the mouse).</summary>
     bool _repaintLater;
 
+    /// <summary>A loop's own steps being dragged, and their loop (null while none are).</summary>
+    (Step Loop, List<Step> Steps)? _dragInner;
+
     Variant DragData(Vector2 at)
     {
+        _dragInner = null;
+        if (_table.GetItemAtPosition(at) is { } innerRow && InnerOf(innerRow) is { } pair)
+        {
+            if (!Enumerable.Range(0, _table.Columns).Any(innerRow.IsSelected)) SelectInner(pair.Loop, new[] { pair.Step });
+            if (SelectedInner() is not { } sel || sel.Loop != pair.Loop) return default;
+            _dragInner = sel;
+            var innerLabel = new Label { Text = sel.Steps.Count == 1 ? Queue.Shown(sel.Steps[0]) : Lang.F("window.drag_steps", "{count} steps", ("count", sel.Steps.Count)), Theme = s_theme };
+            innerLabel.AddThemeColorOverride("font_color", Style.Accent);
+            _table.SetDragPreview(innerLabel);
+            return Variant.From(DragKind);
+        }
         if (_table.GetItemAtPosition(at) is not { } row || StepOf(row) is not { } under) return default;
         if (!Enumerable.Range(0, _table.Columns).Any(row.IsSelected)) SelectRow(Queue.Steps.IndexOf(under));
         List<Step> steps = SelectedSteps();
@@ -410,7 +557,7 @@ public sealed partial class QueueWindow
 
     bool CanDrop(Vector2 at, Variant data)
     {
-        if (data.VariantType != Variant.Type.String || data.AsString() != DragKind || _dragSteps == null) return false;
+        if (data.VariantType != Variant.Type.String || data.AsString() != DragKind || _dragSteps == null && _dragInner == null) return false;
         // Between two steps a line shows where they go; on a lane's heading the whole heading lights up (to that lane).
         bool heading = _table.GetItemAtPosition(at) is { } row && (int)row.GetMetadata(0) == -1;   // (-2: the empty list's guide lines)
         _table.DropModeFlags = (int)(heading ? Tree.DropModeFlagsEnum.OnItem : Tree.DropModeFlagsEnum.Inbetween);
@@ -421,10 +568,29 @@ public sealed partial class QueueWindow
     {
         List<Step>? steps = _dragSteps;
         _dragSteps = null;
+        var inner = _dragInner;
+        _dragInner = null;
         // (the section first: with the drop mode reset the Tree would count other parts of the row than the line showed)
         TreeItem? row = _table.GetItemAtPosition(at);
         int section = _table.GetDropSectionAtPosition(at);
         _table.DropModeFlags = (int)Tree.DropModeFlagsEnum.Disabled;
+        if (inner is { } dragged && data.VariantType == Variant.Type.String && data.AsString() == DragKind)
+        {
+            DropInner(dragged.Loop, dragged.Steps, row, section);
+            RepaintIfWaiting();
+            return;
+        }
+        // Steps of the list dropped between a loop's own steps go into that loop.
+        if (steps != null && row != null && InnerOf(row) is { } into && data.VariantType == Variant.Type.String && data.AsString() == DragKind)
+        {
+            var mine = steps.Where(Queue.Steps.Contains).ToList();
+            List<Step> put = Queue.MoveIntoLoop(mine, into.Loop, into.Step, after: section > 0);
+            RepaintIfWaiting();
+            Say(put.Count > 0 ? Lang.P("window.into_loop", mine.Count, "Put {count} step in the loop.", "Put {count} steps in the loop.")
+                : Lang.T("window.into_loop_no", "These steps cannot go in the loop (a loop, or a step at work, is among them; or the loop runs)."));
+            if (put.Count > 0) SelectInner(into.Loop, put);
+            return;
+        }
         if (steps == null || data.VariantType != Variant.Type.String || data.AsString() != DragKind) { RepaintIfWaiting(); return; }
         steps = steps.Where(Queue.Steps.Contains).ToList();
         bool laneMode = Queue.LaneMode;
@@ -446,6 +612,25 @@ public sealed partial class QueueWindow
         Say(Lang.P("window.moved_steps", steps.Count, "Moved {count} step.", "Moved {count} steps."));
     }
 
+    /// <summary>A loop's own steps let go: between its other steps they move; anywhere else in the list they leave the loop.</summary>
+    void DropInner(Step loop, List<Step> steps, TreeItem? row, int section)
+    {
+        if (row != null && InnerOf(row) is { } on)
+        {
+            if (on.Loop != loop) return;
+            if (Queue.MoveInner(loop, steps, on.Step, after: section > 0)) SelectInner(loop, steps);
+            return;
+        }
+        bool laneMode = Queue.LaneMode;
+        List<Step> moved = row == null ? Queue.MoveOutOfLoop(loop, steps, null, after: true, lane: laneMode ? Queue.Steps.Select(s => Math.Clamp(s.Lane, 1, Queue.MaxLanes)).Max() : null)
+            : (int)row.GetMetadata(0) == -1 ? Queue.MoveOutOfLoop(loop, steps, null, after: true, lane: (int)row.GetMetadata(1))
+            : StepOf(row) is { } anchor ? Queue.MoveOutOfLoop(loop, steps, anchor, after: section > 0)
+            : new List<Step>();
+        if (moved.Count == 0) return;
+        SelectSteps(moved);
+        Say(Lang.P("window.out_of_loop", moved.Count, "Took {count} step out of the loop.", "Took {count} steps out of the loop."));
+    }
+
     void RepaintIfWaiting()
     {
         if (!_repaintLater) return;
@@ -456,8 +641,9 @@ public sealed partial class QueueWindow
     /// <summary>A drag let go outside the list (or with Esc): the list is repainted as it should have been meanwhile.</summary>
     void DragOver()
     {
-        if (_dragSteps == null || _table.GetViewport()?.GuiIsDragging() == true) return;
+        if (_dragSteps == null && _dragInner == null || _table.GetViewport()?.GuiIsDragging() == true) return;
         _dragSteps = null;
+        _dragInner = null;
         _table.DropModeFlags = (int)Tree.DropModeFlagsEnum.Disabled;
         RepaintIfWaiting();
     }
@@ -469,7 +655,7 @@ public sealed partial class QueueWindow
     /// <summary>The picture in front of a step: its skill's (a fight: Combat's), or for a sale or an equip the item's.</summary>
     Texture2D? IconOf(Step step)
     {
-        if (_game == null || step.IsSwitch) return null;
+        if (_game == null || step.IsSwitch || step.IsLoop) return null;
         string key = step.IsSell || step.IsEquip || step.IsUnequip ? "item|" + step.TargetId : "skill|" + step.Entity;
         if (_icons.TryGetValue(key, out Texture2D? known)) return known;
         Texture2D? icon = null;
@@ -558,7 +744,7 @@ public sealed partial class QueueWindow
         if (Queue.AddTop)
         {
             SelectSteps(new[] { made, equip });
-            Say(Lang.F("window.added_with_equip_top", "Added at the top as step {number}: {name}, {goal}, then {equip}.", ("number", Queue.Steps.IndexOf(made) + 1),
+            Say(Lang.F("window.added_with_equip_top", "Added at the top as step {number}: {name}, {goal}, then {equip}.", ("number", Queue.NumberOf(made)),
                 ("name", Queue.Shown(made)), ("goal", made.Goal), ("equip", Queue.Shown(equip))));
         }
         else Say(Lang.F("window.added_with_equip", "Added: {name}, {goal}, then {equip}.", ("name", Queue.Shown(made)), ("goal", made.Goal), ("equip", Queue.Shown(equip))));
