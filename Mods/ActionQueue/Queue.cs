@@ -1388,7 +1388,9 @@ public static partial class Queue
         if (index < 0 || index >= Steps.Count) return;
         StopOwn(Steps[index]);
         if (Steps[index].IsLoop && MembersOf(Steps[index]) is { Count: > 0 } members) { foreach (Step m in members) StopOwn(m); Steps.RemoveRange(index + 1, members.Count); }
+        List<Step> open = OpenLoops();
         Steps.RemoveAt(index);
+        LeftEmpty(open);
         if (Steps.Count == 0) Finish(Lang.T("queue.queue_empty", "The queue is empty."));
         else if (Running) SetIndex();
         else if (index < Index) Index--;
@@ -1792,11 +1794,11 @@ public static partial class Queue
         }
     }
 
-    /// <summary>The steps and settings on screen, kept under a name.</summary>
     /// <summary>The queue's own steps, without a running loop's working copies (the loop holds them).</summary>
     static IEnumerable<Step> OwnSteps => Steps.Where(s => !s.IsMember).Select(s => s.IsLoop && MembersOf(s) is { Count: > 0 } m ? WithInner(s, m) : s);
     static Step WithInner(Step loop, List<Step> members) { Step c = Copy(loop); c.Inner = members.Select(InnerCopy).ToList(); return c; }
 
+    /// <summary>The steps and settings on screen, kept under a name.</summary>
     static Preset Current() => new() { Steps = OwnSteps.Select(Copy).ToList(), Repeat = Repeat, OnceLanes = s_onceLanes.OrderBy(l => l).ToList(), StopWhen = StopWhen?.Copy(), StopAtEnd = StopWhen != null && StopAtEnd };
 
     /// <summary>Keeps the current steps under a name (an existing queue of that name is replaced).</summary>
@@ -3528,7 +3530,6 @@ public static partial class Queue
             SayRound(loop);
             Trace($"{Number(loop)}: round {loop.LoopRounds + 1}");
             SetIndex();
-            Save();
             RaiseChanged();
         }
     }
@@ -3810,6 +3811,15 @@ public static partial class Queue
     /// </summary>
     static void StoppedByPlayer(Step step)
     {
+        // A loop's step stays in its loop: only this round goes on without it. It does not count as work, so stopping a
+        // loop's only step ends the loop.
+        if (step.IsMember)
+        {
+            step.Ran = false;
+            End(step, StepStatus.Skipped, Lang.T("queue.skipped_loop_step_stopped", "skipped this round: you stopped it"));
+            Note = Lang.F("queue.you_stopped_loop_step", "You stopped '{name}', so its loop goes on without it this round.", ("name", Shown(step)));
+            return;
+        }
         bool othersLeft = Steps.Any(s => s != step && s.Run != RunState.Done);
         Trace($"{Number(step)}: stopped with the game's button, taken out of the queue");
         Steps.Remove(step);

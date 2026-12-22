@@ -3393,17 +3393,24 @@ public sealed partial class QueueWindow
     bool AddToLoop(IReadOnlyCollection<Step> steps)
     {
         if (_addInto is not { } loop) return false;
-        if (!Queue.AddInner(loop, steps, _addAfter)) { Say(Lang.T("window.loop_busy", "The loop is running: pause the queue first.")); return false; }
+        if (!Queue.AddInner(loop, steps, _addAfter)) { Say(Lang.T("queue.loop_inside_loop", "These are a loop's own steps: a loop cannot hold another loop.")); return false; }
         if (_addAfter != null) _addAfter = steps.Last();
-        SelectInner(loop, steps);
+        ShowInLoop(loop, steps);
         return true;
+    }
+
+    /// <summary>A loop's steps selected in the list, whether it runs (they are rows of the queue then) or not.</summary>
+    void ShowInLoop(Step loop, IReadOnlyCollection<Step> steps)
+    {
+        if (steps.All(Queue.Steps.Contains)) SelectSteps(steps.ToList());
+        else SelectInner(loop, steps);
     }
 
     /// <summary>The form adds to this loop until Done is pressed: after one of its steps, or at its end.</summary>
     void StartAddToLoop(Step loop, Step? after)
     {
         EndEdit();
-        if (!Queue.LoopEditable(loop)) { Say(Lang.T("window.loop_busy", "The loop is running: pause the queue first.")); return; }
+        if (!Queue.LoopTakes(loop)) return;
         ShowStepForm();
         if (Looping)
         {

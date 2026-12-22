@@ -442,7 +442,10 @@ of their own:
     loop's steps to put them in it.
   - To add to a loop: right-click it and choose "Add new steps to this loop..." (or, on one of
     its steps, "Add new steps after this one..."). The form then adds to the loop until you
-    press Done. Steps already in the list go in with right-click, "Move into a loop".
+    press Done. Steps already in the list go in with right-click, "Move into a loop". All of
+    this also works while the loop runs.
+  - The game's Stop button on one of a running loop's steps skips it for that round only (the
+    step stays in the loop); when the round did nothing else, the loop ends.
   - Edit on the loop itself changes its goal. Right-click and "Ungroup loop" puts all its
     steps back in the list.
   - The queue's own stop is looked at while the loop runs; a stop "when a round is over" waits

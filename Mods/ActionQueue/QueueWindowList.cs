@@ -333,7 +333,7 @@ public sealed partial class QueueWindow
                 case MenuRemove: RemoveSelected(); break;
                 case MenuLoop: StartLoop(); break;
                 case MenuUngroup: UngroupSelected(); break;
-                case MenuAddToLoop: if (SelectedSteps() is [{ IsLoop: true } loop]) StartAddToLoop(loop, null); break;
+                case MenuAddToLoop: if (SelectedSteps() is [var one] && (one.IsLoop ? one : Queue.OwnerOf(one)) is { } loop) StartAddToLoop(loop, one.IsLoop ? null : one); break;
             }
         };
     }
@@ -346,12 +346,14 @@ public sealed partial class QueueWindow
         Enable(MenuRunFrom, count == 1);
         Enable(MenuEdit, count == 1);
         Enable(MenuPaste, s_clipboard.Count > 0);
-        Enable(MenuMoveTop, TopAnchor(SelectedSteps()) != null);
+        Enable(MenuMoveTop, Queue.TopAnchor(SelectedSteps()) != null);
         Enable(MenuLoop, count > 0 && SelectedSteps().All(s => !s.IsLoop && !s.IsMember));
         Enable(MenuUngroup, count == 1 && SelectedSteps()[0] is { IsLoop: true } loop && !(Queue.Running && loop.Run == RunState.Running));
-        Enable(MenuAddToLoop, count == 1 && Queue.LoopEditable(SelectedSteps()[0]));
+        bool member = count == 1 && SelectedSteps()[0].IsMember;
+        Enable(MenuAddToLoop, count == 1 && (member || Queue.LoopTakes(SelectedSteps()[0])));
+        _stepMenu.SetItemText(_stepMenu.GetItemIndex(MenuAddToLoop), member ? Lang.T("window.menu.add_after_in_loop", "Add new steps after this one...") : Lang.T("window.menu.add_to_loop", "Add new steps to this loop..."));
         _loopChoices.Clear();
-        _loopChoices.AddRange(Queue.Steps.Where(Queue.LoopEditable));
+        _loopChoices.AddRange(Queue.Steps.Where(Queue.LoopTakes));
         _loopMenu.Clear();
         foreach (Step choice in _loopChoices)
             _loopMenu.AddItem(Lang.F("window.menu.loop_choice", "Step {number}: {name}, {goal}", ("number", Queue.NumberOf(choice)), ("name", Queue.Shown(choice)), ("goal", choice.Goal)));
@@ -382,8 +384,8 @@ public sealed partial class QueueWindow
         List<Step> put = Queue.MoveIntoLoop(mine, loop, anchor, after);
         RepaintIfWaiting();
         Say(put.Count > 0 ? Lang.P("window.into_loop", mine.Count, "Put {count} step in the loop.", "Put {count} steps in the loop.")
-            : Lang.T("window.into_loop_no", "These steps cannot go in the loop (a loop, or a step at work, is among them; or the loop runs)."));
-        if (put.Count > 0) SelectInner(loop, put);
+            : Lang.T("window.into_loop_no", "These steps cannot go in the loop (a loop, or a step at work, is among them)."));
+        if (put.Count > 0) ShowInLoop(loop, put);
     }
 
     void UngroupSelected()
@@ -431,27 +433,7 @@ public sealed partial class QueueWindow
         }
         List<int> lanes = steps.Select(s => Math.Clamp(s.Lane, 1, Queue.MaxLanes)).Distinct().ToList();
         if (lanes.Count > 1) { Say(Lang.T("window.move_one_lane", "Select steps of one lane to move them together.")); return; }
-        bool laneMode = Queue.LaneMode;
-        List<Step> mine = Queue.Steps.Where(s => !laneMode || Math.Clamp(s.Lane, 1, Queue.MaxLanes) == lanes[0]).ToList();
-        int first = mine.IndexOf(steps[0]), last = mine.IndexOf(steps[^1]);
-        Step? anchor = by < 0 ? mine.Take(first).LastOrDefault(s => !steps.Contains(s)) : mine.Skip(last + 1).FirstOrDefault(s => !steps.Contains(s));
-        if (anchor == null) return;
-        if (Queue.MoveSteps(steps, anchor, after: by > 0)) SelectSteps(steps);
-    }
-
-    /// <summary>
-    /// The step the selection goes above for "Move to top": the first step of their lane that is not selected, when one
-    /// of those comes before a selected step. Null when they already lead their lane, or are of several lanes.
-    /// </summary>
-    static Step? TopAnchor(List<Step> steps)
-    {
-        if (steps.Count == 0 || steps.Select(s => Math.Clamp(s.Lane, 1, Queue.MaxLanes)).Distinct().Count() > 1) return null;
-        bool laneMode = Queue.LaneMode;
-        int lane = Math.Clamp(steps[0].Lane, 1, Queue.MaxLanes);
-        List<Step> mine = Queue.Steps.Where(s => !laneMode || Math.Clamp(s.Lane, 1, Queue.MaxLanes) == lane).ToList();
-        int lastSelected = steps.Max(s => mine.IndexOf(s));
-        Step? anchor = mine.FirstOrDefault(s => !steps.Contains(s));
-        return anchor != null && mine.IndexOf(anchor) < lastSelected ? anchor : null;
+        if (Queue.ShiftSteps(steps, by)) SelectSteps(steps);
     }
 
     /// <summary>"Move to top" (0.25.0, right-click): the selected steps, in their order, go first in their lane. Nothing is stopped.</summary>
@@ -460,7 +442,7 @@ public sealed partial class QueueWindow
         List<Step> steps = SelectedSteps();
         if (steps.Count == 0) { Say(Lang.T("window.select_step_first", "Select a step first.")); return; }
         if (steps.Select(s => Math.Clamp(s.Lane, 1, Queue.MaxLanes)).Distinct().Count() > 1) { Say(Lang.T("window.move_one_lane", "Select steps of one lane to move them together.")); return; }
-        if (TopAnchor(steps) is not { } anchor) return;   // (already at the top)
+        if (Queue.TopAnchor(steps) is not { } anchor) return;   // (already at the top)
         if (Queue.MoveSteps(steps, anchor, after: false)) SelectSteps(steps);
     }
 
@@ -764,7 +746,7 @@ public sealed partial class QueueWindow
         if (!_thenEquip.Visible || !_thenEquip.ButtonPressed || ThenEquipStepFor(made) is not { } equip) return;
         if (_addInto is { } into)
         {
-            if (into.Inner?.Contains(made) != true) return;   // (the step itself did not go in)
+            if (!Queue.InThisLoop(into, made)) return;   // (the step itself did not go in)
             Step? place = _addAfter;
             _addAfter = made;
             bool added = AddToLoop(new[] { equip });
