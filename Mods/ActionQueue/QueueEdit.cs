@@ -72,7 +72,7 @@ public static partial class Queue
     // ---------------------------------------------------------------- a loop's own steps (in the list, under the loop)
 
     /// <summary>A loop that is in the list and has not put its steps in the queue (those are changed as steps of the queue).</summary>
-    static bool LoopEditable(Step loop) => loop.IsLoop && loop.Inner != null && Steps.Contains(loop) && MembersOf(loop).Count == 0;
+    internal static bool LoopEditable(Step loop) => loop.IsLoop && loop.Inner != null && Steps.Contains(loop) && MembersOf(loop).Count == 0;
 
     static void LoopChanged(Step loop)
     {
@@ -92,6 +92,16 @@ public static partial class Queue
         if (at < 0 || !LoopEditable(loop) || step.IsLoop) return false;
         step.Lane = 1;
         loop.Inner![at] = step;
+        LoopChanged(loop);
+        return true;
+    }
+
+    /// <summary>Puts new steps into a loop, after one of its steps (null: at its end).</summary>
+    public static bool AddInner(Step loop, IReadOnlyCollection<Step> steps, Step? anchor)
+    {
+        if (steps.Count == 0 || !LoopEditable(loop) || steps.Any(s => s.IsLoop)) return false;
+        foreach (Step s in steps) s.Lane = 1;
+        loop.Inner!.InsertRange(PlaceIn(loop.Inner, anchor, after: true), steps);
         LoopChanged(loop);
         return true;
     }

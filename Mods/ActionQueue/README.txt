@@ -440,6 +440,9 @@ of their own:
     (while the loop is not running) right-click for "Take out of the loop". Drag them to
     reorder them within the loop, or out of it into the list; drag steps of the list between a
     loop's steps to put them in it.
+  - To add to a loop: right-click it and choose "Add new steps to this loop..." (or, on one of
+    its steps, "Add new steps after this one..."). The form then adds to the loop until you
+    press Done. Steps already in the list go in with right-click, "Move into a loop".
   - Edit on the loop itself changes its goal. Right-click and "Ungroup loop" puts all its
     steps back in the list.
   - The queue's own stop is looked at while the loop runs; a stop "when a round is over" waits

@@ -167,6 +167,8 @@ public sealed partial class QueueWindow
     Step? _editing;
     /// <summary>The loop whose own step <see cref="_editing"/> is (null: a step of the queue).</summary>
     Step? _editingIn;
+    /// <summary>The loop new steps go into (null: the queue), and the step of it they go after (null: its end).</summary>
+    Step? _addInto, _addAfter;
 
     // "While waiting, and when done, do": an action for the idle time.
     readonly OptionButton _idleSkill = new() { CustomMinimumSize = new Vector2(170, 0) };
@@ -454,7 +456,12 @@ public sealed partial class QueueWindow
         _addButton.AddThemeStyleboxOverride("hover", Style.Box(Style.AccentDim, 5, Style.Accent, 2, 12, 5));
         until.AddChild(_addButton);
         _cancelEdit.TooltipText = Lang.T("window.stop_editing_step_stays_as", "Stop editing: the step stays as it was.");
-        _cancelEdit.Pressed += () => { EndEdit(); Say(Lang.T("window.nothing_was_changed", "Nothing was changed.")); };
+        _cancelEdit.Pressed += () =>
+        {
+            bool adding = _addInto != null;
+            EndEdit();
+            Say(adding ? Lang.T("window.loop_add_over", "New steps go to the queue again.") : Lang.T("window.nothing_was_changed", "Nothing was changed."));
+        };
         _loopEach.TooltipText = Lang.T("window.loop_each_tip", "Ticked: the goal is looked at each time one of the loop's steps is over, and the loop ends there once it is reached.\n- Unticked: only as each round starts (the loop always finishes a round).");
         until.AddChild(_loopEach);
         until.AddChild(_cancelEdit);
@@ -3195,7 +3202,7 @@ public sealed partial class QueueWindow
         {
             if (_target.Selected is not { Enabled: true } saved || saved.Key == "") { Say(Lang.T("window.save_queue_under_saved_queues", "Save a queue under \"Saved queues\" first, then choose it here.")); return; }
             var go = new Step { Entity = Step.SwitchEntity, TargetId = saved.Value.Id, Name = $"Go to saved queue: {saved.Value.Id}", Lane = NewLane };
-            if (_editing != null) { Put(go); return; }
+            if (_editing != null || _addInto != null) { Put(go); return; }
             go.If = _ifForAdd?.Copy();
             PutNew(new[] { go });
             Say(Lang.F("window.added_when_every_step_before", "Added: {name}. When every step before it is over, the queue goes on with '{queue}'.", ("name", Queue.Shown(go)), ("queue", saved.Value.Id)));
@@ -3203,7 +3210,7 @@ public sealed partial class QueueWindow
         }
         if (Looping)
         {
-            if (_editingIn != null) { Say(Lang.T("queue.loop_inside_loop", "These are a loop's own steps: a loop cannot hold another loop.")); return; }
+            if (_editingIn != null || _addInto != null) { Say(Lang.T("queue.loop_inside_loop", "These are a loop's own steps: a loop cannot hold another loop.")); return; }
             var loop = new Step { Entity = Step.LoopEntity, TargetId = "loop", Until = Kind, Amount = _amount.Value, CheckEach = _loopEach.ButtonPressed ? true : null };
             if (!ReadGoals(loop)) return;
             if (_editing is { IsLoop: true } old)
@@ -3346,7 +3353,7 @@ public sealed partial class QueueWindow
     /// <summary>"Add step" / "Add these steps to the queue", or with "Add at the top" ticked the same "at the top" (0.25.0).</summary>
     void PaintAddLabels()
     {
-        if (_editing == null) _addButton.Text = Queue.AddTop ? Lang.T("window.add_step_top", "Add step at the top") : Lang.T("window.add_step", "Add step");
+        if (_editing == null) _addButton.Text = _addInto != null ? Lang.T("window.add_to_loop", "Add to the loop") : Queue.AddTop ? Lang.T("window.add_step_top", "Add step at the top") : Lang.T("window.add_step", "Add step");
         _planAdd.Text = Queue.AddTop ? Lang.T("window.add_these_steps_top", "Add these steps at the top") : Lang.T("window.add_these_steps_queue", "Add these steps to the queue");
     }
 
@@ -3363,6 +3370,11 @@ public sealed partial class QueueWindow
             Say(Lang.F("window.loop_step_changed", "Loop step changed: {name}, {goal}.", ("name", Queue.Shown(step)), ("goal", step.Goal)));
             return;
         }
+        if (_addInto != null)
+        {
+            if (AddToLoop(new[] { step })) Say(Lang.F("window.added_to_loop", "Added to the loop: {name}, {goal}. Add the next one, or press Done.", ("name", Queue.Shown(step)), ("goal", step.Goal)));
+            return;
+        }
         int at = _editing == null ? -1 : Queue.Steps.IndexOf(_editing);
         if (at >= 0)
         {
@@ -3377,9 +3389,43 @@ public sealed partial class QueueWindow
             : Lang.F("window.added", "Added: {name}, {goal}.", ("name", Queue.Shown(step)), ("goal", step.Goal)));
     }
 
+    /// <summary>New steps into the loop chosen in its menu, each after the one before. False (and said why) when it cannot be changed now.</summary>
+    bool AddToLoop(IReadOnlyCollection<Step> steps)
+    {
+        if (_addInto is not { } loop) return false;
+        if (!Queue.AddInner(loop, steps, _addAfter)) { Say(Lang.T("window.loop_busy", "The loop is running: pause the queue first.")); return false; }
+        if (_addAfter != null) _addAfter = steps.Last();
+        SelectInner(loop, steps);
+        return true;
+    }
+
+    /// <summary>The form adds to this loop until Done is pressed: after one of its steps, or at its end.</summary>
+    void StartAddToLoop(Step loop, Step? after)
+    {
+        EndEdit();
+        if (!Queue.LoopEditable(loop)) { Say(Lang.T("window.loop_busy", "The loop is running: pause the queue first.")); return; }
+        ShowStepForm();
+        if (Looping)
+        {
+            _skillPick.Select(0);
+            _skillPick.EmitSignal(OptionButton.SignalName.ItemSelected, 0);
+        }
+        _addInto = loop;
+        _addAfter = after;
+        _cancelEdit.Text = Lang.T("window.done", "Done");
+        _cancelEdit.TooltipText = Lang.T("window.loop_add_stop", "Stop adding to the loop: new steps go to the queue again.");
+        _cancelEdit.Visible = true;
+        PaintAddLabels();
+        Say(after == null ? Lang.T("window.loop_add_end", "New steps go to the end of the loop: choose one above and press \"Add to the loop\".")
+            : Lang.F("window.loop_add_after", "New steps go into the loop after {name}: choose one above and press \"Add to the loop\".", ("name", Queue.Shown(after))));
+    }
+
     void EndEdit()
     {
         bool wasEditing = _editing != null;
+        _addInto = _addAfter = null;
+        _cancelEdit.Text = Lang.T("window.cancel", "Cancel");
+        _cancelEdit.TooltipText = Lang.T("window.stop_editing_step_stays_as", "Stop editing: the step stays as it was.");
         _editing = null;
         _editingIn = null;
         _loopEach.ButtonPressed = false;
@@ -3411,6 +3457,7 @@ public sealed partial class QueueWindow
 
     void EditSelectedNow()
     {
+        if (_addInto != null) EndEdit();
         int index = SelectedIndex();
         Step s;
         Step? inLoop = null;
@@ -4008,6 +4055,7 @@ public sealed partial class QueueWindow
         _run.AddThemeStyleboxOverride("normal", runGreen ? Style.Box(Style.GoodDim, 5, Style.Good, 1, 12, 5) : Style.Box(Style.AccentDim, 5, Style.Accent, 1, 12, 5));
         _run.AddThemeStyleboxOverride("hover", runGreen ? Style.Box(new Color(0.16f, 0.38f, 0.23f), 5, Style.Good, 1, 12, 5) : Style.Box(Style.AccentDim, 5, Style.Accent, 2, 12, 5));
         _run.Disabled = !Queue.Running && Queue.Steps.Count == 0;
+        if (_addInto != null && !Queue.Steps.Contains(_addInto)) EndEdit();   // the loop being added to is gone
         if (_editing != null && !Queue.Steps.Contains(_editing) && !(_editingIn != null && Queue.Steps.Contains(_editingIn) && _editingIn.Inner?.Contains(_editing) == true)) EndEdit();   // the step being edited is gone (removed, another queue)
         _syncing = true;
         _repeat.ButtonPressed = Queue.Repeat;

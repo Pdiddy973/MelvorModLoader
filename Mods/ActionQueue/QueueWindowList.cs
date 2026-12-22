@@ -257,15 +257,21 @@ public sealed partial class QueueWindow
         }
     }
 
-    const int MenuRunFrom = 0, MenuEdit = 1, MenuCopy = 2, MenuPaste = 3, MenuDuplicate = 4, MenuSaveSelected = 5, MenuRemove = 6, MenuMoveTop = 7, MenuLoop = 8, MenuUngroup = 9;
+    const int MenuRunFrom = 0, MenuEdit = 1, MenuCopy = 2, MenuPaste = 3, MenuDuplicate = 4, MenuSaveSelected = 5, MenuRemove = 6, MenuMoveTop = 7, MenuLoop = 8, MenuUngroup = 9, MenuAddToLoop = 10, MenuIntoLoop = 11;
 
     PopupMenu _innerMenu = null!;
-    const int InnerEdit = 0, InnerUp = 1, InnerDown = 2, InnerOut = 3, InnerRemove = 4;
+    const int InnerEdit = 0, InnerUp = 1, InnerDown = 2, InnerOut = 3, InnerRemove = 4, InnerAdd = 5;
+
+    /// <summary>"Move into a loop": the loops the selected steps can go into, in the menu's order.</summary>
+    PopupMenu _loopMenu = null!;
+    readonly List<Step> _loopChoices = new();
 
     /// <summary>The right-click menu of a loop's own steps.</summary>
     void BuildInnerMenu()
     {
         _innerMenu.AddItem(Lang.T("window.edit", "Edit"), InnerEdit);
+        _innerMenu.AddItem(Lang.T("window.menu.add_after_in_loop", "Add new steps after this one..."), InnerAdd);
+        _innerMenu.AddSeparator();
         _innerMenu.AddItem(Lang.T("window.move_up", "Move up"), InnerUp);
         _innerMenu.AddItem(Lang.T("window.move_down", "Move down"), InnerDown);
         _innerMenu.AddSeparator();
@@ -276,6 +282,7 @@ public sealed partial class QueueWindow
             switch ((int)id)
             {
                 case InnerEdit: EditSelected(); break;
+                case InnerAdd: if (SelectedInner() is { Steps.Count: > 0 } on) StartAddToLoop(on.Loop, on.Steps[^1]); break;
                 case InnerUp: MoveSelected(-1); break;
                 case InnerDown: MoveSelected(1); break;
                 case InnerOut: TakeOutOfLoop(); break;
@@ -306,6 +313,10 @@ public sealed partial class QueueWindow
         _stepMenu.AddSeparator();
         _stepMenu.AddItem(Lang.T("window.menu.save_selected", "Save selected as a queue..."), MenuSaveSelected);
         _stepMenu.AddItem(Lang.T("window.menu.loop", "Loop selected until..."), MenuLoop);
+        _stepMenu.AddItem(Lang.T("window.menu.add_to_loop", "Add new steps to this loop..."), MenuAddToLoop);
+        _loopMenu = new PopupMenu { Theme = s_theme };
+        _loopMenu.IndexPressed += i => { if (i >= 0 && i < _loopChoices.Count) MoveSelectedIntoLoop(_loopChoices[(int)i]); };
+        _stepMenu.AddSubmenuNodeItem(Lang.T("window.menu.into_loop", "Move into a loop"), _loopMenu, MenuIntoLoop);
         _stepMenu.AddItem(Lang.T("window.menu.ungroup", "Ungroup loop"), MenuUngroup);
         _stepMenu.AddItem(Lang.T("window.remove", "Remove"), MenuRemove);
         _stepMenu.IdPressed += id =>
@@ -322,6 +333,7 @@ public sealed partial class QueueWindow
                 case MenuRemove: RemoveSelected(); break;
                 case MenuLoop: StartLoop(); break;
                 case MenuUngroup: UngroupSelected(); break;
+                case MenuAddToLoop: if (SelectedSteps() is [{ IsLoop: true } loop]) StartAddToLoop(loop, null); break;
             }
         };
     }
@@ -337,6 +349,13 @@ public sealed partial class QueueWindow
         Enable(MenuMoveTop, TopAnchor(SelectedSteps()) != null);
         Enable(MenuLoop, count > 0 && SelectedSteps().All(s => !s.IsLoop && !s.IsMember));
         Enable(MenuUngroup, count == 1 && SelectedSteps()[0] is { IsLoop: true } loop && !(Queue.Running && loop.Run == RunState.Running));
+        Enable(MenuAddToLoop, count == 1 && Queue.LoopEditable(SelectedSteps()[0]));
+        _loopChoices.Clear();
+        _loopChoices.AddRange(Queue.Steps.Where(Queue.LoopEditable));
+        _loopMenu.Clear();
+        foreach (Step choice in _loopChoices)
+            _loopMenu.AddItem(Lang.F("window.menu.loop_choice", "Step {number}: {name}, {goal}", ("number", Queue.NumberOf(choice)), ("name", Queue.Shown(choice)), ("goal", choice.Goal)));
+        Enable(MenuIntoLoop, _loopChoices.Count > 0 && count > 0 && SelectedSteps().All(s => !s.IsLoop && !s.IsMember));
         int remove = _stepMenu.GetItemIndex(MenuRemove);
         if (remove >= 0) _stepMenu.SetItemText(remove, count > 1 ? Lang.F("window.remove_n", "Remove ({count})", ("count", count)) : Lang.T("window.remove", "Remove"));
     }
@@ -347,11 +366,24 @@ public sealed partial class QueueWindow
     void StartLoop()
     {
         int count = SelectedSteps().Count;
-        if (_editing != null) EndEdit();
+        if (_editing != null || _addInto != null) EndEdit();
         ShowStepForm();
         _skillPick.Select(LoopAt);
         _skillPick.EmitSignal(OptionButton.SignalName.ItemSelected, LoopAt);
         Say(Lang.P("window.loop_choose_goal", count, "Choose how long to loop the selected step, then press Add.", "Choose how long to loop the {count} selected steps, then press Add."));
+    }
+
+    void MoveSelectedIntoLoop(Step loop) => PutInLoop(SelectedSteps(), loop, null, after: true);
+
+    /// <summary>Steps of the list go into a loop, before or after one of its steps (null: to its end), and stay selected there.</summary>
+    void PutInLoop(IEnumerable<Step> steps, Step loop, Step? anchor, bool after)
+    {
+        var mine = steps.Where(Queue.Steps.Contains).ToList();
+        List<Step> put = Queue.MoveIntoLoop(mine, loop, anchor, after);
+        RepaintIfWaiting();
+        Say(put.Count > 0 ? Lang.P("window.into_loop", mine.Count, "Put {count} step in the loop.", "Put {count} steps in the loop.")
+            : Lang.T("window.into_loop_no", "These steps cannot go in the loop (a loop, or a step at work, is among them; or the loop runs)."));
+        if (put.Count > 0) SelectInner(loop, put);
     }
 
     void UngroupSelected()
@@ -583,12 +615,7 @@ public sealed partial class QueueWindow
         // Steps of the list dropped between a loop's own steps go into that loop.
         if (steps != null && row != null && InnerOf(row) is { } into && data.VariantType == Variant.Type.String && data.AsString() == DragKind)
         {
-            var mine = steps.Where(Queue.Steps.Contains).ToList();
-            List<Step> put = Queue.MoveIntoLoop(mine, into.Loop, into.Step, after: section > 0);
-            RepaintIfWaiting();
-            Say(put.Count > 0 ? Lang.P("window.into_loop", mine.Count, "Put {count} step in the loop.", "Put {count} steps in the loop.")
-                : Lang.T("window.into_loop_no", "These steps cannot go in the loop (a loop, or a step at work, is among them; or the loop runs)."));
-            if (put.Count > 0) SelectInner(into.Loop, put);
+            PutInLoop(steps, into.Loop, into.Step, after: section > 0);
             return;
         }
         if (steps == null || data.VariantType != Variant.Type.String || data.AsString() != DragKind) { RepaintIfWaiting(); return; }
@@ -735,6 +762,16 @@ public sealed partial class QueueWindow
     void AddThenEquip(Step made)
     {
         if (!_thenEquip.Visible || !_thenEquip.ButtonPressed || ThenEquipStepFor(made) is not { } equip) return;
+        if (_addInto is { } into)
+        {
+            if (into.Inner?.Contains(made) != true) return;   // (the step itself did not go in)
+            Step? place = _addAfter;
+            _addAfter = made;
+            bool added = AddToLoop(new[] { equip });
+            if (place == null) _addAfter = null;
+            if (added) Say(Lang.F("window.added_to_loop_with_equip", "Added to the loop: {name}, {goal}, then {equip}.", ("name", Queue.Shown(made)), ("goal", made.Goal), ("equip", Queue.Shown(equip))));
+            return;
+        }
         // (without the step's "only if": making the item can change what it reads, and the Equip would then not be taken)
         equip.Lane = made.Lane;
         // right after its step: at the end, or at the top with "Add at the top" (0.25.0)
