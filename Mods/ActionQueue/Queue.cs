@@ -444,6 +444,9 @@ public static partial class Queue
         public int Capacity { get; set; }
         /// <summary>How many of those places Multitask kept locked for the player's own actions (0.11.0+).</summary>
         public int Locked { get; set; }
+        /// <summary>Which loops had their steps in the queue (0: the list's first loop; null: a queue without loops).</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<int>? OpenLoops { get; set; }
         public List<StepSnapshot> Progress { get; set; } = new();
     }
 
@@ -1123,7 +1126,7 @@ public static partial class Queue
         + (s.If == null ? "" : $"|if {s.If.Until}|{s.If.Amount}|{s.If.Subject}" + (s.If.Than != null ? $"|{s.If.Than}" : ""))
         + (s.Mode is { Length: > 0 } || s.Mode == "" && s.Entity == Step.HuntingId ? $"|mode {s.Mode}" : "") + (s.Bait == null ? "" : $"|bait {s.Bait}")
         + (s.Loadouts is { Count: > 0 } ? "|gear " + string.Join(",", s.Loadouts.Select(r => $"{(r.Monster ? "m:" : "")}{r.Against}={r.Loadout}")) : "")
-        + (s.Inner is { } inner ? $"|loop {inner.Count}" : "")
+        + (s.Inner is { } inner ? $"|loop {(MembersOf(s).Count is int open and > 0 ? open : inner.Count)}" : "")
         + (lanes ? $"|{LaneOf(s)}" : "")));
 
     static Snapshot TakeSnapshot() => new()
@@ -1136,6 +1139,7 @@ public static partial class Queue
         IdleOwned = s_idleOwned,
         Capacity = Targets.MultitaskCapacity(),
             Locked = Targets.MultitaskLocked(),
+        OpenLoops = Steps.Any(s => s.IsLoop) ? Steps.Where(s => s.IsLoop).Select((s, i) => MembersOf(s).Count > 0 ? i : -1).Where(i => i >= 0).ToList() : null,
         Progress = Steps.Select(s => new StepSnapshot
         {
             Run = s.Run, State = s.State, Status = s.Status, Ran = s.Ran, Seconds = s.Seconds,
@@ -1152,6 +1156,22 @@ public static partial class Queue
     };
 
     /// <summary>
+    /// The list is saved whenever a loop starts or ends, a run only with the game's own save: each loop's steps go into
+    /// the queue, or back into the loop, as they were at that save.
+    /// </summary>
+    static void ShapeLoops(Snapshot snap)
+    {
+        if (snap.OpenLoops is not { } open) return;
+        List<Step> loops = Steps.Where(s => s.IsLoop).ToList();
+        for (int i = 0; i < loops.Count; i++)
+        {
+            bool isOpen = MembersOf(loops[i]).Count > 0;
+            if (isOpen && !open.Contains(i)) FoldLoop(loops[i]);
+            else if (!isOpen && open.Contains(i)) UnfoldLoop(loops[i]);
+        }
+    }
+
+    /// <summary>
     /// The character was opened again: carry on where the queue stood when the game last saved itself. This runs
     /// before the game computes the time it was closed, so the steps go on through that time too.
     /// </summary>
@@ -1159,6 +1179,7 @@ public static partial class Queue
     {
         Restored = "";
         if (snap == null || !snap.Running && !snap.Resume) return;
+        ShapeLoops(snap);
         // Not this save, or the steps were edited after the game last saved: nothing to carry on (said in the diary,
         // so "it did not go on while closed" can be answered).
         string? why = s_saveId == "" ? "the game did not say which save is open"
@@ -3490,10 +3511,8 @@ public static partial class Queue
             loop.LoopRounds = 0;
             loop.LoopSeconds = 0;
             loop.LoopWorked = false;
-            var members = loop.Inner!.Select(Copy).ToList();
-            foreach (Step m in members) { m.InLoop = true; m.Lane = loop.Lane; }
-            Steps.InsertRange(Steps.IndexOf(loop) + 1, members);
-            Trace($"{Number(loop)}: the loop starts ({members.Count} step(s))");
+            UnfoldLoop(loop);
+            Trace($"{Number(loop)}: the loop starts ({MembersOf(loop).Count} step(s))");
         }
         loop.Run = RunState.Running;
         loop.Ran = true;
@@ -3567,6 +3586,14 @@ public static partial class Queue
         SetIndex();
         Save();
         RaiseChanged();
+    }
+
+    /// <summary>Puts copies of a loop's steps into the queue, right after it, as its working steps.</summary>
+    static void UnfoldLoop(Step loop)
+    {
+        var members = (loop.Inner ?? new()).Select(Copy).ToList();
+        foreach (Step m in members) { m.InLoop = true; m.Lane = loop.Lane; }
+        Steps.InsertRange(Steps.IndexOf(loop) + 1, members);
     }
 
     /// <summary>A loop's working steps go back into it (changes made to them meanwhile stay with the loop) and leave the queue.</summary>
