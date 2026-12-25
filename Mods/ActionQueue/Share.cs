@@ -56,7 +56,7 @@ public static class Share
     /// trap and bait the Hunting page has set.</summary>
     public const string Prefix15 = "AQ15:";
     /// <summary>Codes with a "Loop until" step: an older version refuses them instead of skipping the loop and its steps.</summary>
-    public const string Prefix16 = "AQ16:";
+    public const string Prefix17 = "AQ17:";
 
     static bool UsesNew(Step s) => s.Or != null || s.Until > Until.Spent || s.IsEquip || s.IsSwitch;
     static bool Uses018(Step s) => Techniques.Is(s.Subject) || s.Others.Any(g => Techniques.Is(g.Subject));
@@ -157,7 +157,7 @@ public static class Share
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(packed);
         using var buffer = new MemoryStream();
         using (var deflate = new DeflateStream(buffer, CompressionLevel.SmallestSize, leaveOpen: true)) deflate.Write(json, 0, json.Length);
-        string head = steps.Any(s => s.IsLoop) ? Prefix16 : Head(steps, stop, stopAtEnd);
+        string head = steps.Any(s => s.IsLoop) ? Prefix17 : Head(steps, stop, stopAtEnd);
         return head + Convert.ToBase64String(buffer.ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
@@ -188,14 +188,14 @@ public static class Share
         code = new string((code ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray());
         if (code.Length == 0) { problem = Lang.T("share.there_no_code_read_paste", "There is no code to read. Paste one into the box first."); return false; }
         if (code.Length > MaxCodeLength) { problem = Lang.T("share.text_too_long_share_code", "That text is too long to be a share code."); return false; }
-        string prefix = new[] { Prefix16, Prefix15, Prefix14, Prefix12, Prefix11, Prefix10, Prefix9, Prefix8, Prefix7, Prefix6, Prefix5, Prefix4, Prefix3, Prefix2 }.FirstOrDefault(p => code.StartsWith(p, StringComparison.Ordinal)) ?? Prefix;
+        string prefix = new[] { Prefix17, Prefix15, Prefix14, Prefix12, Prefix11, Prefix10, Prefix9, Prefix8, Prefix7, Prefix6, Prefix5, Prefix4, Prefix3, Prefix2 }.FirstOrDefault(p => code.StartsWith(p, StringComparison.Ordinal)) ?? Prefix;
         if (!code.StartsWith(prefix, StringComparison.Ordinal))
         {
-            // "AQ17:..." and later: made by a newer Action Queue than this one.
+            // "AQ18:..." and later (and AQ16): made by a newer Action Queue than this one.
             int colon = code.IndexOf(':');
             problem = colon > 2 && colon <= 6 && code.StartsWith("AQ", StringComparison.Ordinal) && code[2..colon].All(char.IsDigit)
                 ? Lang.T("share.code_was_made_by_newer", "That code was made by a newer version of Action Queue. Update the mod to read it.")
-                : Lang.T("share.not_a_share_code", "That is not an Action Queue share code (it must start with AQ1: to AQ16:).");
+                : Lang.T("share.not_a_share_code", "That is not an Action Queue share code (it must start with AQ1: to AQ17:).");
             return false;
         }
 

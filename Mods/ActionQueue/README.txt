@@ -429,6 +429,9 @@ of their own:
     "This many times" always counts whole rounds.
   - A round that does no real work (nothing, or only Equip and Unequip steps) ends the loop,
     so it never goes round for nothing.
+  - The game's own Stop button on one of its steps leaves that step out of the round. When
+    that was all the queue did, the queue ends, also with "Repeat the queue" on.
+  - A loop whose goal is about something your game does not have is skipped.
   - One level only: a loop cannot hold another loop.
   - It runs in place: when its turn comes, its steps appear under it in the list (no step
     number) and run like any other step, highlighted while they work; the steps after the
@@ -450,7 +453,7 @@ of their own:
     steps back in the list.
   - The queue's own stop is looked at while the loop runs; a stop "when a round is over" waits
     for the end of the queue's own round.
-  - Share codes with a loop start with AQ16: and hold the loop's steps.
+  - Share codes with a loop start with AQ17: and hold the loop's steps.
 
 
 GO TO A SAVED QUEUE
@@ -663,7 +666,7 @@ Press "Saved queues" at the top of the window.
     goal, AQ7:...; with a step's "only if", AQ8:...; with "below", "fewer than" or two items
     compared in it, AQ9:...; with a bait for Fishing, AQ10:...; with an Unequip step,
     AQ11:...; with a loadout for each monster, AQ12:...; with a currency as a goal, an "only
-    if" or the stop, AQ14:...; with a hunt's own trap or bait, AQ15:...; with a "Loop until" step, AQ16:...). Paste it in a
+    if" or the stop, AQ14:...; with a hunt's own trap or bait, AQ15:...; with a "Loop until" step, AQ17:...). Paste it in a
     chat. A
     version older than 0.10 cannot read an AQ2 code, one older than 0.12 an AQ3 code, one
     older than 0.13 an AQ4 code, one older than 0.15 an AQ5 code, one older than 0.17 an AQ6

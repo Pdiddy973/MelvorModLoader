@@ -3758,11 +3758,13 @@ public sealed partial class QueueWindow
         // Edit and "Run from here" are for one step; with several selected they wait (0.21.0).
         if (_runFrom != null) _runFrom.Disabled = index < 0 || index >= Queue.Steps.Count || count > 1;
         bool none = count == 0 || index < 0 || index >= Queue.Steps.Count;
+        _laneButton.Disabled = none;
+        // A loop's own steps: Edit, Move and Remove work on them.
+        if (none && _table != null && SelectedInner() is { Steps.Count: > 0 } inner && Queue.LoopEditable(inner.Loop)) { none = false; count = inner.Steps.Count; }
         if (_editButton != null) _editButton.Disabled = none || count > 1;
         if (_removeButton != null) _removeButton.Disabled = none;
         if (_moveUp != null) _moveUp.Disabled = none;
         if (_moveDown != null) _moveDown.Disabled = none;
-        _laneButton.Disabled = none;
         if (_selectedLabel != null)
             _selectedLabel.Text = count > 1 ? Lang.F("window.selected_n", "{count} selected:", ("count", count)) : Lang.T("window.selected_step", "Selected step:");
         _laneButton.Text = index >= 0 && index < Queue.Steps.Count ? Lang.F("window.lane_2", "Lane {lane} > {next}", ("lane", Math.Clamp(Queue.Steps[index].Lane, 1, Queue.MaxLanes)), ("next", Math.Clamp(Queue.Steps[index].Lane, 1, Queue.MaxLanes) % LanesOffered() + 1)) : Lang.T("window.change_lane", "Change lane");

@@ -170,8 +170,8 @@ public sealed class Step : IGoal
     /// <summary>A loop's goal is looked at each time one of its steps is over (null: only as each round starts).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? CheckEach { get; set; }
-    /// <summary>How many of a running loop's steps were over at the last look (not saved).</summary>
-    internal int LoopDoneSeen;
+    /// <summary>A loop's step that is over and that its loop has not looked at yet (not saved).</summary>
+    internal bool JustOver;
 
     /// <summary>The most goals a step has (its own and three "or").</summary>
     public const int MostGoals = 4;
@@ -1305,7 +1305,7 @@ public static partial class Queue
         Step old = Steps[index];
         StopOwn(old);
         step.Run = old.Run == RunState.Done ? RunState.Done : old.IsLoop && step.IsLoop && old.Run == RunState.Running ? RunState.Running : RunState.Idle;
-        if (step.Run == RunState.Running) { step.LoopRounds = old.LoopRounds; step.LoopSeconds = old.LoopSeconds; step.LoopWorked = old.LoopWorked; step.LoopDoneSeen = old.LoopDoneSeen; step.State = old.State; step.Status = old.Status; step.Ran = old.Ran; }
+        if (step.Run == RunState.Running) { step.LoopRounds = old.LoopRounds; step.LoopSeconds = old.LoopSeconds; step.LoopWorked = old.LoopWorked; step.State = old.State; step.Status = old.Status; step.Ran = old.Ran; }
         step.InLoop = old.InLoop;   // (a running loop's step stays in it)
         Steps[index] = step;
         if (Running) LineUpAgain();
@@ -1369,8 +1369,8 @@ public static partial class Queue
             foreach (Step s in inner)
             {
                 s.Lane = loop.Lane;
-                // a loop done this round: its steps are done too (they do not run again before the round is over)
-                if ((Running || s_resume) && loop.Run == RunState.Done) { s.Run = RunState.Done; s.Ran = loop.LoopWorked; Say(s, StepStatus.Done, loop.State); }
+                // a loop over this round (done, skipped or not taken): its steps are too (they do not run again before the round is over)
+                if ((Running || s_resume) && loop.Run == RunState.Done) { s.Run = RunState.Done; s.Ran = Worked(loop); Say(s, loop.Status, loop.State); }
             }
             Steps.InsertRange(at + 1, inner);
         }
@@ -1956,6 +1956,8 @@ public static partial class Queue
             RaiseChanged();
             return;
         }
+        // What a paused round has done so far; a loop in the middle of a later round has done its earlier ones.
+        static bool DidWork(Step s) => s.IsLoop && s.Run != RunState.Done ? s.LoopWorked && MembersOf(s).Count > 0 : s.Run == RunState.Done && Worked(s);
         // After a pause: carry on. What was finished stays finished, wherever it has been moved since; the rest
         // starts again in the order of the list. Otherwise every step starts afresh.
         bool resume = s_resume && Steps.Any(s => s.Run != RunState.Done);
@@ -1977,10 +1979,10 @@ public static partial class Queue
         s_stopPending = false;
         s_emptyVisited.Clear();   // (the saved queues left without doing anything, in one run)
         lock (s_handStops) s_handStops.Clear();
-        s_ranThisRound = resume && Steps.Any(s => s.Run == RunState.Done && s.Ran);
-        s_workedThisRound = resume && Steps.Any(s => s.Run == RunState.Done && Worked(s));
+        s_ranThisRound = resume && Steps.Any(s => s.Run == RunState.Done && s.Ran || DidWork(s));
+        s_workedThisRound = resume && Steps.Any(DidWork);
         s_laneRan.Clear();
-        if (resume) foreach (Step s in Steps.Where(s => s.Run == RunState.Done && Worked(s))) s_laneRan.Add(LaneOf(s));
+        if (resume) foreach (Step s in Steps.Where(DidWork)) s_laneRan.Add(LaneOf(s));
         SetIndex();
         Note = "";
         // An idle action left running from the last time belongs to the player now: the queue does not take it over.
@@ -2117,6 +2119,7 @@ public static partial class Queue
         step.LastResult = state;
         step.LastSeconds = step.Seconds;
         step.Run = RunState.Done;
+        step.JustOver = step.IsMember;
         Trace($"{Number(step)}: {state}");
     }
 
@@ -2321,9 +2324,9 @@ public static partial class Queue
         if (!LaneMode) return false;
         HashSet<string> needs = Targets.Ingredients(action, target);
         if (needs.Count == 0) return false;
-        foreach (Step other in Steps)
+        foreach (Step other in Steps.Where(s => s.Run != RunState.Done && LaneOf(s) != LaneOf(step)).SelectMany(Unfolded))
         {
-            if (other.Run == RunState.Done || other.IsInstant || LaneOf(other) == LaneOf(step)) continue;
+            if (other.IsInstant) continue;
             if (Targets.Find(game, other.Entity) is { } a && Targets.Product(a, new Target(other.TargetId, other.Name, other.Extra)) is { } made && needs.Contains(made.Id))
                 return true;
         }
@@ -2395,7 +2398,7 @@ public static partial class Queue
         if (action.IsStarted && !doing) return Lang.T("queue.not_now_skill_doing_something", "not now: this skill is doing something else");
         HashSet<string> uses = Targets.Ingredients(action, target);
         if (uses.Count > 0)
-            foreach (Step step in Steps.Where(s => s.Run != RunState.Done))
+            foreach (Step step in Steps.Where(s => s.Run != RunState.Done).SelectMany(Unfolded))
                 if (Targets.Find(game, step.Entity) is { } stepAction
                     && Targets.Ingredients(stepAction, step.Target).Overlaps(uses))
                     return Lang.T("queue.not_now_would_use_up", "not now: it would use up what a step of the queue needs");
@@ -3337,7 +3340,6 @@ public static partial class Queue
             s.Pile = 0;
             s.Following = "";
         }
-        if (owner != null) owner.LoopDoneSeen = MembersOf(owner).Count(m => m.Run == RunState.Done);   // (the steps skipped are not "a step over")
         Trace($"run from {Number(target)}{(wasRunning ? "" : " (the queue was not running)")}");
         if (!wasRunning)
         {
@@ -3427,6 +3429,26 @@ public static partial class Queue
         _ => rounds > 0,
     };
 
+    /// <summary>
+    /// Why a loop's own goal can never be reached: this game does not have what it is about (a code from another version).
+    /// Null when it does. An "or" goal like that is only noted in the diary: the loop's other goals can end it.
+    /// </summary>
+    static string? GoalNotInGame(Game game, Step loop)
+    {
+        string? Missing(IGoal g) => g.Until switch
+        {
+            Until.Mastery when Mastery.Find(g.Subject) == null => Lang.F("queue.skipped_mastery_task_not_game", "skipped: the mastery task \"{subjectName}\" is not in this game", ("subjectName", g.SubjectName)),
+            Until.Level when Techniques.Is(g.Subject) => Techniques.Find(game, g.Subject) != null ? null : Lang.F("queue.skipped_technique_not_game", "skipped: the technique \"{subjectName}\" is not in this game", ("subjectName", g.SubjectName)),
+            Until.Level when !game.LeveledEntities.Any(s => s.DisplayName.Text == g.Subject) => Lang.T("queue.skipped_skill_not_game", "skipped: this skill is not in the game"),
+            Until.Currency when CurrencyOf(game, g.Subject) == null => Lang.F("queue.skipped_currency_not_game", "skipped: the currency \"{currency}\" is not in this game", ("currency", g.SubjectName)),
+            Until.Item when ItemOf(game, g.Subject) == null => NoItem(g.Subject),
+            _ => null,
+        };
+        foreach (Goal or in loop.Others)
+            if (Missing(or) is { } why) Trace($"{Number(loop)}: an \"or\" goal of it cannot be reached ({why}): only its other goals can end it");
+        return Missing(loop);
+    }
+
     /// <summary>A running loop's working steps: the ones right after it in the queue, marked as its own.</summary>
     internal static List<Step> MembersOf(Step loop)
     {
@@ -3434,6 +3456,9 @@ public static partial class Queue
         for (int i = Steps.IndexOf(loop) + 1; i > 0 && i < Steps.Count && Steps[i].IsMember; i++) members.Add(Steps[i]);
         return members;
     }
+
+    /// <summary>A step as itself; a loop that has not put its steps in the queue as the steps it holds.</summary>
+    static IEnumerable<Step> Unfolded(Step s) => s.IsLoop && MembersOf(s).Count == 0 ? s.Inner ?? new() : new List<Step> { s };
 
     /// <summary>The loop a working step belongs to (null: a plain step).</summary>
     internal static Step? OwnerOf(Step step)
@@ -3457,6 +3482,7 @@ public static partial class Queue
         if (!going && !TakeIf(game, loop)) return;   // (a loop carried on after a pause is not asked again)
         if (!going && loop.Inner is not { Count: > 0 })
             { End(loop, StepStatus.Skipped, Lang.T("queue.skipped_loop_empty", "skipped: the loop has no steps")); return; }
+        if (!going && GoalNotInGame(game, loop) is { } missing) { End(loop, StepStatus.Skipped, missing); return; }
         if (!going && Goals(loop).Any(g => g.Until != Until.Stops && LoopGoalReached(game, g, 0, 0)))
             { End(loop, StepStatus.Done, Lang.T("queue.done_loop_nothing_to_do", "done: its goal is already reached, so the loop does not run")); return; }
         if (!going)
@@ -3471,7 +3497,6 @@ public static partial class Queue
         }
         loop.Run = RunState.Running;
         loop.Ran = true;
-        loop.LoopDoneSeen = MembersOf(loop).Count(m => m.Run == RunState.Done);
         SayRound(loop);
         Save();
         RaiseChanged();
@@ -3482,7 +3507,7 @@ public static partial class Queue
     {
         Say(s, StepStatus.None, "");
         s.Run = RunState.Idle;
-        s.Ran = false;
+        s.Ran = s.JustOver = false;
         s.Seconds = s.RetryAt = s.GrewAt = 0;
         s.Pile = 0;
         ClearCounts(s);
@@ -3503,7 +3528,7 @@ public static partial class Queue
             if (!loop.LoopWorked && members.Any(Worked)) loop.LoopWorked = true;
             if (members.Count == 0) { loop.Inner = new List<Step>(); loop.Name = LoopName(0); End(loop, StepStatus.Done, Lang.T("queue.done_loop_no_steps", "done: no steps were left in the loop")); Save(); continue; }   // (all of them removed while it ran: that stays)
             int done = members.Count(m => m.Run == RunState.Done);
-            bool stepOver = done > loop.LoopDoneSeen;
+            bool stepOver = members.Any(m => m.JustOver);
             if (done < members.Count)
             {
                 // A step is over: with "check after each step", the goal is looked at (a round counts once it is over:
@@ -3512,7 +3537,7 @@ public static partial class Queue
                 if (loop.CheckEach == true && stepOver
                     && members.Any(m => m.Run == RunState.Running && Targets.Find(game, m.Entity) is { } action && StepDoing(action, m) && HandsOff(action)))
                     continue;
-                loop.LoopDoneSeen = done;
+                foreach (Step m in members) m.JustOver = false;
                 if (loop.CheckEach == true && stepOver && Goals(loop).Any(g => g.Until is not (Until.Times or Until.Stops) && LoopGoalReached(game, g, loop.LoopRounds, loop.LoopSeconds)))
                     EndLoop(loop, Lang.F("queue.done_looped_goal", "done: its goal was reached after a step (in round {round})", ("round", loop.LoopRounds + 1)));
                 continue;
@@ -3526,7 +3551,6 @@ public static partial class Queue
                 continue;
             }
             foreach (Step m in members) ResetForRound(m);
-            loop.LoopDoneSeen = 0;
             SayRound(loop);
             Trace($"{Number(loop)}: round {loop.LoopRounds + 1}");
             SetIndex();
@@ -3812,10 +3836,13 @@ public static partial class Queue
     static void StoppedByPlayer(Step step)
     {
         // A loop's step stays in its loop: only this round goes on without it. It does not count as work, so stopping a
-        // loop's only step ends the loop.
+        // loop's only step ends the loop, and a queue (or lane) that did nothing else does not start over.
         if (step.IsMember)
         {
             step.Ran = false;
+            if (OwnerOf(step) is { } owner) owner.LoopWorked = MembersOf(owner).Any(Worked);
+            s_workedThisRound = Steps.Any(Worked);
+            if (!Steps.Any(s => LaneOf(s) == LaneOf(step) && Worked(s))) s_laneRan.Remove(LaneOf(step));
             End(step, StepStatus.Skipped, Lang.T("queue.skipped_loop_step_stopped", "skipped this round: you stopped it"));
             Note = Lang.F("queue.you_stopped_loop_step", "You stopped '{name}', so its loop goes on without it this round.", ("name", Shown(step)));
             return;

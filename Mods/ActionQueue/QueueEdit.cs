@@ -261,7 +261,10 @@ public static partial class Queue
         foreach (Step c in copies) c.Lane = Math.Clamp(to, 1, MaxLanes);
         int at = anchor != null && Steps.IndexOf(anchor) is int i && i >= 0 ? (after ? i + 1 : i)
             : Steps.FindLastIndex(s => LaneOf(s) == to) + 1 is int end && end > 0 ? end : Steps.Count;
-        Steps.InsertRange(at, copies);
+        // Dropped below a running loop: after its steps; between its steps: they become that loop's.
+        if (at > 0 && Steps[at - 1].IsLoop) while (at < Steps.Count && Steps[at].IsMember) at++;
+        if (at < Steps.Count && Steps[at].IsMember && OwnerOf(Steps[at]) is { } host) Join(host, copies, Steps[at], after: false);
+        else Steps.InsertRange(at, copies);
         if (Running) LineUpAgain(); else SetIndex();
         LoopChanged(loop);
         return copies;
@@ -322,6 +325,8 @@ public static partial class Queue
         // after them too (a plain step put there becomes one of the loop's, as a dragged one does).
         if (index > 0 && Steps[index - 1].IsLoop || steps.Any(s => s.IsLoop))
             while (index < Steps.Count && Steps[index].IsMember) index++;
+        // Between a running loop's steps: they become the loop's too.
+        else if (index < Steps.Count && Steps[index].IsMember && OwnerOf(Steps[index]) is { } loop) { Join(loop, steps, Steps[index], after: false); return; }
         Steps.InsertRange(index, steps);
         if (Running) LineUpAgain();
         Save();
