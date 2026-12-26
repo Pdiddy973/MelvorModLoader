@@ -110,7 +110,7 @@ public sealed partial class QueueWindow
     {
         if (_table.GetSelected() is { } focus && (int)focus.GetMetadata(0) is int at && at >= 0)
             for (int c = 0; c < _table.Columns; c++)
-                if (focus.IsSelected(c)) return at;
+                if (focus.IsSelected(c)) return at < _painted.Count ? Queue.Steps.IndexOf(_painted[at]) : -1;   // (a loop may have opened or closed above it since)
         List<Step> all = SelectedSteps();
         return all.Count == 0 ? -1 : Queue.Steps.IndexOf(all[0]);
     }
@@ -485,6 +485,7 @@ public sealed partial class QueueWindow
         int lane = Math.Clamp(Queue.Steps[index].Lane, 1, Queue.MaxLanes) % LanesOffered() + 1;
         if (steps.Count == 1)
         {
+            while (Queue.Steps[index].IsMember && index > 0) index--;   // (a step of a running loop goes with its loop)
             Queue.SetLane(index, lane);
             Say(Lang.F("window.step_now_lane", "Step {number} is now in lane {lane}.", ("number", Queue.NumberOf(Queue.Steps[index])), ("lane", lane)));
             SelectRow(Queue.Steps.IndexOf(steps[0]));

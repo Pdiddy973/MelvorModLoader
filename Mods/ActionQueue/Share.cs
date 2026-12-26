@@ -261,6 +261,7 @@ public static class Share
     /// <summary>A packed step as the queue gets it, null when it makes no sense (a loop only at the top, holding no loop).</summary>
     static Step? Unpack(PackedStep s, bool outer)
     {
+        if (s?.E != null) s.E = Clip(s.E);   // (first: the checks below read it as the step will)
         if (s == null || string.IsNullOrWhiteSpace(s.E) || string.IsNullOrWhiteSpace(s.T) || !Sensible(s.U, s.A)
             || s.L < 0 || s.L > Queue.MaxLanes || s.O != null && (!Sensible(s.O.U, s.O.A) || s.O.U == (int)Until.Stops)
             || s.P != null && (s.O == null || s.P.Count > Step.MostGoals - 2 || s.P.Any(g => g == null || !Sensible(g.U, g.A) || g.U == (int)Until.Stops))

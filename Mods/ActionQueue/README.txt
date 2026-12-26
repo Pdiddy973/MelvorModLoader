@@ -1,4 +1,4 @@
-Action Queue 0.25.4  -  a mod for Melvor Idle 2
+Action Queue 0.26.0  -  a mod for Melvor Idle 2
 ==============================================
 
 Chains actions: do one thing until a goal is reached, then start the next. For example:
@@ -125,8 +125,17 @@ first: press it twice. "Start the queue" waits until there is a step, and while 
 runs it reads "Pause the queue".
 Under the list, "Queue options" opens what you set once: what the character does while the
 queue waits and after it, "Also when the queue is not running", the game's Create button,
+"Finish the Herblore brew before the next step",
 "Stop the queue when" and "When it ends, start the saved queue". Closed, its row says in a
 few words what is set there.
+"Finish the Herblore brew before the next step" (off until you tick it): one Herblore brew is
+prepared, heated and stirred once and then fills 10 bottles. Without it, a step whose goal is
+reached in the middle of the bottling ends there and the rest of the brew is lost. With it, the
+step fills the rest of that brew first; its State says how many are left. That is up to 9 more
+bottles, and each of them uses its ingredients as usual (when they run out, the step is over).
+A goal that uses something up ("only N left", "until N are used") still ends at once, and so
+does the game's Stop button. "Stop the queue when" set to "at once" doesn't wait for it either.
+After Pause and Start the step goes on with the same brew.
 To change a step, double-click it (or select it and press "Edit", the first button under the
 list): the step is shown in the form above and its row in the list is marked. Change
 what you like and press "Save step N": it stays in its place ("Cancel" leaves it as it
@@ -841,6 +850,9 @@ The clearer window (0.25.3) came from playing it ourselves, and from Quizplz's r
 Pdiddy973 on GitHub made the smaller save and the "+ Queue" button inside Create (0.25.4).
 dersoda's report on Nexus led to the fix for fights while the game is closed, and mwoz asked for
 a lane list that matches Multitask. Thank you!
+"Loop until", the fishing priority and bait, the trapless hunts that say why they are locked
+and the sale of items kept as placeholders (0.26.0) were made by Pdiddy973 on GitHub. Finishing
+a Herblore brew was asked for by rmobis on Nexus. Thank you!
 
 
 UNINSTALL

@@ -181,6 +181,7 @@ public sealed partial class QueueWindow
     readonly CheckBox _idleAlways = new() { Text = Lang.T("window.also_when_queue_not_running", "Also when the queue is not running") };
     readonly CheckBox _gameCreate = new() { Text = Lang.T("window.game_create_button_adds_queue", "The game's Create button adds to the queue") };
     readonly CheckBox _queueButton = new() { Text = Lang.T("window.show_queue_button", "Show the \"+ Queue\" button on the game's recipe pages") };
+    readonly CheckBox _finishBrew = new() { Text = Lang.T("window.finish_brew", "Finish the Herblore brew before the next step") };
     /// <summary>0.25.0 (TiberXtreme on Nexus): new steps from this window go to the top of the list (of their lane).</summary>
     readonly CheckBox _addTop = new() { Text = Lang.T("window.add_top", "Add at the top") };
 
@@ -651,6 +652,10 @@ public sealed partial class QueueWindow
         _queueButton.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
         _queueButton.Toggled += on => { if (!_syncing) Queue.SetHideQueueButton(!on); };
         _optionsBox.AddChild(_queueButton);
+        _finishBrew.TooltipText = Lang.T("window.finish_brew.tip", "One Herblore brew fills 10 bottles.\nON: a step whose goal is reached in the middle of the bottling fills the rest of that brew first. That is up to 9 more bottles,\nand each of them uses its ingredients as usual.\nOFF: the step ends as soon as its goal is reached, and the rest of the brew is lost.\nThe game's Stop button, and a goal like \"only this many are left\", still end it at once.");
+        _finishBrew.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+        _finishBrew.Toggled += on => { if (!_syncing) Queue.SetFinishBrew(on); };
+        _optionsBox.AddChild(_finishBrew);
         _idleState.Visible = false;
         _optionsBox.AddChild(_idleState);
 
@@ -3918,6 +3923,7 @@ public sealed partial class QueueWindow
         if (Queue.Then != "") parts.Add(Lang.F("window.options.then", "then: {name}", ("name", Queue.Shown(Queue.Then))));
         if (Queue.GameCreate) parts.Add(Lang.T("window.options.create", "Create adds to the queue"));
         if (Queue.HideQueueButton) parts.Add(Lang.T("window.options.no_queue_button", "\"+ Queue\" is hidden"));
+        if (Queue.FinishBrew) parts.Add(Lang.T("window.options.finish_brew", "finishes Herblore brews"));
         _optionsSummary.Text = parts.Count == 0 ? Lang.T("window.options.none", "nothing set") : string.Join("  ·  ", parts);
         _optionsSummary.TooltipText = _optionsSummary.Text;
     }
@@ -4213,6 +4219,7 @@ public sealed partial class QueueWindow
         _idleAlways.ButtonPressed = Queue.IdleAlways;
         _gameCreate.ButtonPressed = Queue.GameCreate;
         _queueButton.ButtonPressed = !Queue.HideQueueButton;
+        _finishBrew.ButtonPressed = Queue.FinishBrew;
         _addTop.ButtonPressed = Queue.AddTop;
         _syncing = false;
         PaintAddLabels();

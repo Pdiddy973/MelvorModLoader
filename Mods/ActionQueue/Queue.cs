@@ -15,6 +15,7 @@ using GamesByMalcs.Melvor2.Entities.Bank;
 using GamesByMalcs.Melvor2.Entities.Combat;
 using GamesByMalcs.Melvor2.Components.ArtisanAction;
 using GamesByMalcs.Melvor2.Entities.Agility;
+using GamesByMalcs.Melvor2.Entities.Herblore;
 using GamesByMalcs.Melvor2.Entities.Hunting;
 using GamesByMalcs.Melvor2.EventBus;
 using GamesByMalcs.Melvor2.Saves;
@@ -181,6 +182,10 @@ public sealed class Step : IGoal
     /// <summary>A loop's goal is looked at each time one of its steps is over (null: only as each round starts).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? CheckEach { get; set; }
+    /// <summary>0.26.0: its goal is reached, and it bottles the rest of the brew: how many bottles its skill has done when
+    /// that is over (0: no such wait), and what it says then (not saved).</summary>
+    internal long BrewEnds;
+    internal string BrewDone = "";
     /// <summary>A loop's step that is over and that its loop has not looked at yet (not saved).</summary>
     internal bool JustOver;
     /// <summary>The copy that took this step's place when its loop started or ended (not saved): the window's form goes on with it.</summary>
@@ -422,6 +427,9 @@ public static partial class Queue
         /// <summary>The "+ Queue" button is left off the game's recipe pages.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool HideQueueButton { get; set; }
+        /// <summary>0.26.0+: a Herblore step whose goal is reached bottles the rest of its brew first.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool FinishBrew { get; set; }
         /// <summary>0.25.0+: the window puts new steps at the top of the list (of their lane) instead of at the end.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool AddTop { get; set; }
@@ -999,6 +1007,8 @@ public static partial class Queue
     public static bool GameCreate { get; private set; }
     /// <summary>The "+ Queue" button is left off the game's recipe pages (see <see cref="GameButtons"/>).</summary>
     public static bool HideQueueButton { get; private set; }
+    /// <summary>0.26.0 (rmobis on Nexus): a Herblore step whose goal is reached bottles the rest of the brew before it ends.</summary>
+    public static bool FinishBrew { get; private set; }
     /// <summary>0.25.0 (TiberXtreme on Nexus): the window's new steps go to the top of the list (of their lane), not to the end.</summary>
     public static bool AddTop { get; private set; }
     /// <summary>Not before this moment (queue clock): just after a character is opened or offline progress ends, the game and Multitask settle first.</summary>
@@ -1088,6 +1098,7 @@ public static partial class Queue
         IdleAlways = saved?.IdleAlways ?? false;
         GameCreate = saved?.GameCreate ?? false;
         HideQueueButton = saved?.HideQueueButton ?? false;
+        FinishBrew = saved?.FinishBrew ?? false;
         AddTop = saved?.AddTop ?? false;
         IdleSays("");
         s_idleOwned = s_idleBlocked = s_idleRanOut = false;
@@ -1287,7 +1298,7 @@ public static partial class Queue
             Dictionary<string, Saved> all = Read();
             Snapshot? run = withRun ? TakeSnapshot() : all.TryGetValue(s_character, out Saved? old) ? old.Run : null;
             all[s_character] = new Saved { Steps = Steps, Repeat = Repeat, OnceLanes = s_onceLanes.OrderBy(l => l).ToList(), StopWhen = StopWhen, StopAtEnd = StopAtEnd,
-                Then = Then == "" ? null : Then, Name = Name, Presets = new Dictionary<string, Preset>(s_presets), SideBySide = SideBySide, Idle = Idle, IdleAlways = IdleAlways, GameCreate = GameCreate, HideQueueButton = HideQueueButton, AddTop = AddTop, Run = run };
+                Then = Then == "" ? null : Then, Name = Name, Presets = new Dictionary<string, Preset>(s_presets), SideBySide = SideBySide, Idle = Idle, IdleAlways = IdleAlways, GameCreate = GameCreate, HideQueueButton = HideQueueButton, FinishBrew = FinishBrew, AddTop = AddTop, Run = run };
             File.WriteAllText(FilePath, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch (Exception e) { Log("The queue could not be saved: " + e.Message); }
@@ -1543,9 +1554,10 @@ public static partial class Queue
     {
         if (index < 0 || index >= Steps.Count) return;
         lane = Math.Clamp(lane, 1, MaxLanes);
-        Step step = Steps[index];
+        Step step = OwnerOf(Steps[index]) ?? Steps[index];   // (a step of a running loop goes with its loop)
         if (LaneOf(step) == lane) return;
         step.Lane = lane;
+        if (step.IsLoop) foreach (Step m in MembersOf(step)) m.Lane = lane;
         if (Running && step.Run == RunState.Waiting) { step.Run = RunState.Idle; Say(step, StepStatus.None, ""); }
         if (Worked(step)) s_laneRan.Add(lane);
         if (Running) LineUpAgain();
@@ -1638,6 +1650,15 @@ public static partial class Queue
         if (HideQueueButton == hide) return;
         HideQueueButton = hide;
         Trace(hide ? "the \"+ Queue\" button is hidden on the recipe pages" : "the \"+ Queue\" button is shown on the recipe pages");
+        Save();
+        RaiseChanged();
+    }
+
+    public static void SetFinishBrew(bool on)
+    {
+        if (FinishBrew == on) return;
+        FinishBrew = on;
+        Trace(on ? "a Herblore step finishes its brew before it ends" : "a Herblore step ends as soon as its goal is reached");
         Save();
         RaiseChanged();
     }
@@ -2076,6 +2097,7 @@ public static partial class Queue
                      || s.Run == RunState.Idle && (s.Ran || s.SecondsBefore > 0 || Goals(s).Any(g => g.CountBefore > 0))))
         {
             Say(s, StepStatus.Paused, Lang.T("state.paused", "paused"));
+            s.BrewEnds = 0;
             if (s.Ran) KeepCounts(s);   // keep what "make N more" / "N times" has already counted
         }
         // Like the steps' own actions, an idle action that runs keeps running: the player decides from here.
@@ -2169,6 +2191,7 @@ public static partial class Queue
         step.LastResult = state;
         step.LastSeconds = step.Seconds;
         step.Run = RunState.Done;
+        step.BrewEnds = 0;
         step.JustOver = step.IsMember;
         Trace($"{Number(step)}: {state}");
     }
@@ -2256,6 +2279,8 @@ public static partial class Queue
             bool Above(Step a, Step b) => Steps.IndexOf(a) < Steps.IndexOf(b);
             int BusyFor(Step step) => laneMode ? Busy()
                 : Steps.Count(s => !s.IsInstant && (s.Run == RunState.Running || s.Run == RunState.Waiting && Above(s, step)));
+            // A step that is over as soon as its turn comes (a sale, a goal already reached): its loop looks at its goal at once.
+            void LoopLook(Step step) { if (Running && step.JustOver && OwnerOf(step) is { } loop) EndAfterStep(game, loop); }
             foreach (Step step in Steps.ToList())
             {
                 if (!Running) break;
@@ -2272,7 +2297,7 @@ public static partial class Queue
                     Guard(step, () => Begin(game, step));
                     if (StopCheck(game)) return;   // selling or equipping may reach the queue's stop: nothing after it starts
                     // ...or the goal of its loop, looked at after each step: the rest of the round is left out.
-                    if (Running && step.JustOver && OwnerOf(step) is { } loop) EndAfterStep(game, loop);
+                    LoopLook(step);
                     if (s_switchTo != null) break;   // the queue is being replaced: nothing else of the old one starts
                     continue;
                 }
@@ -2288,13 +2313,14 @@ public static partial class Queue
                     // leave one below it), or one above it that waits too (Gemini, round 2).
                     if (!laneMode && (BusyFor(step) >= lanes
                         || Steps.Any(s => s != step && s.Entity == step.Entity && (s.Run == RunState.Running || s.Run == RunState.Waiting && Above(s, step))))) continue;
-                    if (!laneMode || Busy() < lanes && !skillTaken) Guard(step, () => Begin(game, step));
+                    if (!laneMode || Busy() < lanes && !skillTaken) { Guard(step, () => Begin(game, step)); LoopLook(step); }
                     continue;
                 }
                 if (BusyFor(step) >= lanes || skillTaken) continue;
                 // In one list a later step for the same skill waits its turn (a waiting one below it does not hold the skill).
                 if (!laneMode && Steps.Any(s => s != step && s.Entity == step.Entity && (s.Run == RunState.Running || s.Run == RunState.Waiting && Above(s, step)))) continue;
                 Guard(step, () => Begin(game, step));
+                LoopLook(step);
             }
         }
 
@@ -2373,8 +2399,8 @@ public static partial class Queue
     static bool MoreComing(Game game, Step step, ActionComponent action, Target target) =>
         EarlierAtWork(step) || OtherLaneMakes(game, step, action, target) || (step.Until != Until.Stops && Supplied(game, action, target));
 
-    /// <summary>A running loop's step that is over this round: it runs again in the loop's next one.</summary>
-    static bool RunsAgain(Step s) => s.Run == RunState.Done && OwnerOf(s) is { Run: RunState.Running };
+    /// <summary>A running loop's step that is over this round: it runs again in the loop's next one. (Not one that had nothing to do: it may never have again.)</summary>
+    static bool RunsAgain(Step s) => s.Run == RunState.Done && Worked(s) && OwnerOf(s) is { Run: RunState.Running };
 
     /// <summary>
     /// A running loop that only waits: its next round may never come, as it may wait for the very step that asks (each
@@ -2458,6 +2484,8 @@ public static partial class Queue
         if (s_idleBlocked) return IdleState;
         int running = Steps.Count(AtWork);
         if (!Steps.Any(s => s.Run is RunState.Waiting or RunState.Idle) || running >= Lanes) return "";   // the queue is at work
+        // A loop whose last step was over a moment ago: its next round, or what comes after it, starts at the next look.
+        if (Steps.Any(s => s.IsLoop && s.Run == RunState.Running && MembersOf(s) is { Count: > 0 } round && round.All(m => m.Run == RunState.Done))) return "";
         if (Steps.Any(s => s.Run == RunState.Running && s.Entity == action.Entity.Id)) return Lang.T("queue.not_now_step_using_skill", "not now: a step is using this skill");
         if (action.IsStarted && !doing) return Lang.T("queue.not_now_skill_doing_something", "not now: this skill is doing something else");
         HashSet<string> uses = Targets.Ingredients(action, target);
@@ -2852,6 +2880,13 @@ public static partial class Queue
                 Trace($"{Number(step)}: a goal of it waits for a currency this game does not have ({orMoney.SubjectName}): only its other goals can end it");
         if (!step.Ran && Goals(step).FirstOrDefault(g => ReadsTheGame(g) && Reached(game, step, g)) is { } already)
         {
+            // Paused while it bottled the rest of its brew (0.26.0): it goes on with that. Ended here, the brew would run on with no step to stop it.
+            if (FinishBrew && action is HerbloreActionComponent { CreatingRecipe: { State: HerbloreRecipeState.Bottling } } && Targets.IsDoing(action, step.Target)
+                && !Goals(step).Any(g => g.Until is Until.ItemLeft or Until.Spent && Reached(game, step, g)))
+            {
+                NowRunning(game, step, action, "its goal is reached, and it goes on with the brew under way");
+                return;
+            }
             // Not needed: say what was found, so "it never mined" explains itself.
             End(step, StepStatus.Done, already.Until switch
             {
@@ -2950,6 +2985,7 @@ public static partial class Queue
             step.CountGains = Lanes > 1;
         }
         step.Ran = true;
+        step.BrewEnds = 0;
         step.Run = RunState.Running;
         step.Following = Targets.Current(action)?.Id ?? "";
         Say(step, StepStatus.Running, Lang.T("state.running", "running"));
@@ -3747,7 +3783,8 @@ public static partial class Queue
         {
             if (s_died && step.Entity == CombatId) { s_died = false; Pause(Lang.T("queue.your_character_died_so_queue", "Your character died, so the queue is paused.")); return; }
             // It stopped just as the goal was reached (the last materials made the last of it): that is a finish.
-            if (Reached(game, step)) { End(step, StepStatus.Done, DoneText(game, step)); return; }
+            // (Not while it bottles the rest of a brew, 0.26.0: what stopped it then may well be the player, see below.)
+            if (step.BrewEnds == 0 && Reached(game, step)) { End(step, StepStatus.Done, DoneText(game, step)); return; }
             // Stopped with the game's own Stop button: the player is done with this step. It leaves the queue
             // (with "start over at the end" on it is only skipped this round) and the queue goes on.
             // Only while the step could still run (0.17.2): a click elsewhere that takes away what it needs (a tool
@@ -3759,7 +3796,7 @@ public static partial class Queue
             // there is room for both, the step goes on beside it instead of the whole queue pausing: a fight started by
             // hand again after a death, next to the queue's runecrafting.
             bool bumped = Targets.OnMainThread && TakeBumped(step.Entity);
-            if (bumped && Capacity() > 1)
+            if (bumped && Capacity() > 1 && step.BrewEnds == 0)
             {
                 ActionComponent? theirs = game.ActionManager.ActiveActions.LastOrDefault(a => a.Entity.Id != step.Entity
                     && !Steps.Any(s => s.Run == RunState.Running && s.Entity == a.Entity.Id) && !(s_idleOwned && Idle?.Entity == a.Entity.Id));
@@ -3784,6 +3821,9 @@ public static partial class Queue
                 Pause(Lang.T("queue.you_started_something_else_so", "You started something else, so the queue is paused."));
                 return;
             }
+            // The rest of a brew: out of ingredients, or the game stopped it for the player's own action, which goes on
+            // beside the queue (the brew is lost with the stop, so there is nothing to go back to). Its goal was reached before.
+            if (step.BrewEnds > 0) { End(step, StepStatus.Done, step.BrewDone); return; }
             // A fight the game ended because the player could not attack any more (out of ammo, out of runes): say why.
             if (action is CombatActionComponent && CannotAttack(game) is { Length: > 0 } cannot) { End(step, StepStatus.Done, Lang.F("state.done_because", "done: {why}", ("why", WithLoadout(step, cannot)))); return; }
             // It stopped by itself. Out of materials while an earlier step, or something running beside it, is
@@ -3835,10 +3875,11 @@ public static partial class Queue
         if (WaitsForLoadout(step, action, stop: true)) return;
 
         step.Seconds += seconds;
-        if (Reached(game, step))
+        if (step.BrewEnds > 0 || Reached(game, step))
         {
+            if (StillBottling(game, step, action)) return;
             // Only this step's own action is stopped: everything else that runs goes on.
-            string done = DoneText(game, step);   // (before the stop: the count it read is the one that ended it)
+            string done = step.BrewEnds > 0 ? step.BrewDone : DoneText(game, step);   // (before the stop: the count it read is the one that ended it)
             GiveBackUnrunLap(action);
             if (!action.TryStop()) action.TryStop(force: true);
             End(step, StepStatus.Done, done);
@@ -3895,6 +3936,31 @@ public static partial class Queue
         else if (step.Loadouts is { Count: > 0 } && step.LoadoutNote != "")
             Say(step, StepStatus.Running, Lang.F("state.running_loadout", "running  {progress} ({loadout})", ("progress", progress), ("loadout", step.LoadoutNote)), progress);
         else Say(step, StepStatus.Running, Lang.F("state.running_progress", "running  {progress}", ("progress", progress)), progress);
+    }
+
+    /// <summary>
+    /// 0.26.0, "Finish the Herblore brew": a brew is prepared, heated and stirred once, then bottled ten times, and a stop in
+    /// between throws the rest away. A step whose goal is reached while it bottles goes on until that brew is empty. The
+    /// bottles are counted, not the brew's state: at a high game speed the next brew can already be on when the queue looks.
+    /// A goal that uses something up ("only N left", "until N are used") still ends it at once: more bottles would use more.
+    /// </summary>
+    static bool StillBottling(Game game, Step step, ActionComponent action)
+    {
+        if (!FinishBrew || action is not HerbloreActionComponent { CreatingRecipe: { } brew }) return false;
+        long made = DoneBy(step.Entity);
+        if (Goals(step).Any(g => g.Until is Until.ItemLeft or Until.Spent && Reached(game, step, g))) return false;
+        if (step.BrewEnds == 0)
+        {
+            if (brew.State != HerbloreRecipeState.Bottling || brew.BottlesRemaining <= 0) return false;
+            step.BrewEnds = made + brew.BottlesRemaining;
+            step.BrewDone = DoneText(game, step);
+            Trace($"{Number(step)}: its goal is reached; it bottles the rest of the brew first ({brew.BottlesRemaining} left)");
+        }
+        if (made >= step.BrewEnds || brew.State != HerbloreRecipeState.Bottling) return false;
+        string progress = Progress(game, step);
+        Say(step, StepStatus.Running, Lang.F("state.running_finishing_brew", "running  {progress} (goal reached, bottling the rest of the brew: {left} left)",
+            ("progress", progress), ("left", step.BrewEnds - made)), progress);
+        return true;
     }
 
     /// <summary>A technique this step waits for that the Agility path running now does not train ("Climbing technique"), or null.</summary>

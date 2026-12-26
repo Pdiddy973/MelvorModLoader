@@ -15,12 +15,19 @@ GEREKSINIM (Requirements):
 Melvor Mod Loader (link the loader's mod page)
 
 YUKLENECEK DOSYALAR (MelvorModLoader_src klasorunden):
-MAIN FILE:  dist\ActionQueue-0.25.4.zip   (name: Action Queue, version 0.25.4)  -  0.25.3 dosyasini Archived yap
+MAIN FILE:  dist\ActionQueue-0.26.0.zip   (name: Action Queue, version 0.26.0)  -  0.25.4 dosyasini Archived yap
 
 YUKLENECEK GORUNTULER (MelvorModLoader_src klasorunden):
 Dev\shots\sira-2-pencere.png (main image), sira-5-yan-yana.png, sira-3-plan.png, sira-4-kayitli.png, sira-1-ekran-seridi.png
 
 DEGISIKLIK LISTESI (Changelogs sekmesi):
+0.26.0
+- New: "Loop until". Select steps in the list, right-click, "Loop selected until...", and they run again and again as one step until your goal is reached: a number of rounds, minutes, items in the bank, a level, a currency or a mastery task (made by Pdiddy973 on GitHub, thank you!)
+- New: a fishing step can have its own priority fish and its own bait. It sets them on the Fishing page when it starts, and ends when its bait runs out (made by Pdiddy973, thank you!)
+- New: "Finish the Herblore brew before the next step" under "Queue options". A brew fills 10 bottles; with this on, a step that reaches its goal halfway fills the rest before the queue goes on. Off by default (asked by rmobis, thank you!)
+- Hunting: "No trap" is now "Trapless". It is only listed where the game has trapless hunting, and a step that is still locked says what it needs. It never uses your traps instead (made by Pdiddy973, thank you!)
+- Fixed: a Sell step left out items whose place the bank keeps as a placeholder (made by Pdiddy973, thank you!)
+
 0.25.4
 - Fixed: since game version 0.11.9 the queue stayed at a fight for the whole time the game was closed, even when the fight's goal was reached. Fights start and end while you are away again, and the next step takes over (reported by dersoda, thank you!)
 - Fixed: many short steps could make the save grow too big for the cloud. The game notes every action start in the save, and the queue now clears the notes the game never looks at. Your rates stay the same (made by Pdiddy973 on GitHub, thank you!)
@@ -265,7 +272,7 @@ Not a cheat: it only presses the buttons you would press, at the moment you woul
 [center][b][url=https://discord.gg/q6aexZZSAf]Join Discord for updates, support and feedback[/url]  |  [url=https://falorfrozen-cmd.github.io/MelvorModLoader/]Wiki and guides[/url]  |  [url=https://github.com/falorfrozen-cmd/MelvorModLoader]Source on GitHub[/url]  |  [url=https://www.patreon.com/cw/ModPact]Support on Patreon[/url][/b][/center]
 
 [size=5][b]Start here[/b][/size]
-This is Action Queue [b]0.25.4[/b], tested on game version [b]0.11.9[/b] (the update of 21 December 2026) with Melvor Mod Loader 0.3.2. Open a character and press [b]F6[/b] (or use the [b]Mods[/b] button in the top bar, where the key can be changed). Drag the window by its title bar to put it where you like; a double-click there centres it again. Its right edge and bottom-right corner make it bigger.
+This is Action Queue [b]0.26.0[/b], tested on game version [b]0.11.9[/b] (the update of 21 December 2026) with Melvor Mod Loader 0.3.2. Open a character and press [b]F6[/b] (or use the [b]Mods[/b] button in the top bar, where the key can be changed). Drag the window by its title bar to put it where you like; a double-click there centres it again. Its right edge and bottom-right corner make it bigger.
 
 [size=5][b]New in 0.25: add at the top[/b][/size]
 Tick [b]Add at the top[/b] (top right, in the row with "Saved queues") and every new step goes first instead of last: the button then reads [b]Add step at the top[/b]. Each one you add goes above the last, so the newest comes first. In lanes it goes to the top of its own lane. A plan from "Plan an item" goes there as one block in its own order, and it counts only what runs now, not the steps it will run before. A running step is never interrupted: the new step starts as soon as there is room. To bring steps that are already in the list up, select them and right-click: [b]Move to top[/b]. Asked for by TiberXtreme: thank you!
@@ -363,6 +370,12 @@ On the Smithing, Crafting, Fletching, Runecrafting, Beastcrafting, Cooking and H
 [*][b]Stop moves on:[/b] the game's Stop button on a running step ("Stop Cutting", "Stop", "Run"...) takes that step out of the queue and the next one starts. A saved queue keeps it.
 [*][b]Reorder any time:[/b] move steps up and down while the queue runs. The running step is not interrupted; the new order decides what comes next.
 [/list]
+
+[size=5][b]Repeat a few steps[/b][/size]
+Select steps in the list, right-click and choose [b]Loop selected until...[/b]. They become one step that goes round until its goal is reached: this many times, for this many minutes, until the bank holds N of an item, until a level, a currency or a mastery task. The arrow in front of it shows its steps, which you can still edit, move or take out. A round in which nothing could be done ends the loop.
+
+[size=5][b]Herblore: finish the brew[/b][/size]
+One brew fills 10 bottles. With [b]Finish the Herblore brew before the next step[/b] (under Queue options, off by default) a step that reaches its goal halfway fills the rest of the brew first, so nothing of it is lost. That is up to 9 more bottles, and each of them uses its ingredients as usual.
 
 [size=5][b]Never stand still[/b][/size]
 Under [b]Queue options[/b] (below the list): [b]While waiting, and when done, do[/b] [i]skill[/i] [i]action[/i]. Pick something there and:
