@@ -681,7 +681,7 @@ public static class Targets
             // The step's own trap (or none) and bait. Without one of its own a trap is needed unless the animal is hunted
             // without one; the queue picks one the bank holds itself.
             Item? ownTrap = target.Trap is { Length: > 0 } ? TrapItem(animal, target.Trap) : null;
-            problem = target.Trap == "" && !CanGoTrapless(animal) ? Targets.W("targets.cannot_hunt_without_trap", "it cannot be hunted without a trap yet")
+            problem = target.Trap == "" && TraplessProblem(animal) is { } trapless ? trapless
                 : target.Trap is { Length: > 0 } && ownTrap == null ? Targets.W("targets.trap_not_for_animal", "that trap does not fit this animal")
                 : !materials ? ""
                 : ownTrap != null && hunting.Inventory.GetQuantity(ownTrap) <= 0
@@ -880,7 +880,8 @@ public static class Targets
                 if (c.SelectedAnimal != animal) break;   // the game kept another animal: never hunt that one in its place (0.21.0)
                 // The step's own trap (or none) and bait, set as the boxes on the Hunting page set them: here, after the
                 // checks, so a step that is not started leaves the Hunting page as it was.
-                if (target.Trap != null) SetTrap(animal, target.Trap);
+                // (a choice the game does not take: not started, or a trapless hunt would use up traps)
+                if (target.Trap != null && !SetTrap(animal, target.Trap)) break;
                 if (target.Bait is { } useBait && BaitOf(animal) != null && animal.UseBait != useBait) animal.ToggleBaitUsage(useBait);
                 // No trap chosen for it, or the chosen one is used up: take one the bank holds, as the game's own
                 // "swap to the next trap" does (a plan made the traps in an earlier step).
@@ -977,13 +978,17 @@ public static class Targets
     /// <summary>What <see cref="ModeOf"/> says for an animal with neither a trap chosen nor trapless hunting on.</summary>
     const string NoTrapChosen = "-";
 
-    /// <summary>The traps that fit a hunted animal, in the game's order, as (id, name), and whether it can be hunted
-    /// without a trap now. Empty and false for anything that is not a hunt.</summary>
+    /// <summary>The traps that fit a hunted animal, in the game's order, as (id, name), and whether the game has trapless
+    /// hunting for it at all (it may still be locked: <see cref="TraplessLocked"/>). Empty and false for anything that is not a hunt.</summary>
     public static (List<(string Id, string Name)> Traps, bool Trapless) TrapChoices(ActionComponent action, string id)
     {
         if (action is not HuntingActionComponent h || Animal(h, id) is not { } animal) return (new(), false);
-        return (animal.CompatibleTraps.Select(t => (t.Id, t.DisplayName.GetPluralText(1))).ToList(), CanGoTrapless(animal));
+        return (animal.CompatibleTraps.Select(t => (t.Id, t.DisplayName.GetPluralText(1))).ToList(), animal.Animal.EnableTrapless);
     }
+
+    /// <summary>Why an animal cannot be hunted without a trap now, or null when it can (or this is not a hunt).</summary>
+    public static string? TraplessLocked(ActionComponent action, string id) =>
+        action is HuntingActionComponent h && Animal(h, id) is { } animal ? TraplessProblem(animal) : null;
 
     /// <summary>The bait a hunted animal takes (its name), or null when it takes none or this is not a hunt.</summary>
     public static string? BaitName(ActionComponent action, string id) =>
@@ -995,7 +1000,8 @@ public static class Targets
 
     /// <summary>
     /// What a hunt step has run out of: its own trap, or its bait (the game would swap to another trap, or hunt on
-    /// without bait); for a fishing step the bait it picked. Null while it has both; <paramref name="missing"/> is the item's id.
+    /// without bait); for a fishing step the bait it picked. Null while it has both; <paramref name="missing"/> is the item's id. Also a trapless hunt whose
+    /// requirements are no longer met (the game switches it off and would hunt on with traps); no item is missing then.
     /// </summary>
     public static string? HuntRunOut(ActionComponent action, Target target, out string missing)
     {
@@ -1006,6 +1012,7 @@ public static class Targets
             return Targets.W("targets.out_of_bait", "out of {bait} (its bait)", ("bait", fishBait.DisplayName.GetPluralText(2)));
         }
         if (action is not HuntingActionComponent h || Animal(h, target.Id) is not { } animal) return null;
+        if (target.Trap == "" && TraplessProblem(animal) is { } trapless) return trapless;
         if (target.Trap is { Length: > 0 } && TrapItem(animal, target.Trap) is { } trap && h.Inventory.GetQuantity(trap) <= 0)
         {
             missing = trap.Id;
@@ -1036,7 +1043,7 @@ public static class Targets
     public static bool HuntChanged(ActionComponent action, Target target)
     {
         if (action is not HuntingActionComponent h || Animal(h, target.Id) is not { } animal) return false;
-        if (target.Trap == "" && !animal.TraplessEnabled) return true;
+        if (target.Trap == "" && !animal.TraplessEnabled && CanGoTrapless(animal)) return true;   // (locked again: the game's doing)
         if (target.Trap is { Length: > 0 } && (animal.TraplessEnabled || animal.SelectedTrap?.Id != target.Trap)
             && TrapItem(animal, target.Trap) is { } trap && h.Inventory.GetQuantity(trap) > 0) return true;
         return target.Bait is { } bait && BaitOf(animal) is { } item && animal.UseBait != bait && (!bait || h.Inventory.GetQuantity(item) > 0);
@@ -1115,6 +1122,12 @@ public static class Targets
 
     static bool CanGoTrapless(ActiveHuntingAnimal animal) =>
         animal.Animal.EnableTrapless && (animal.Animal.TraplessRequirements == null || animal.Animal.TraplessRequirements.AreMet);
+
+    /// <summary>Why an animal cannot be hunted without a trap: the game has no such hunt for it, or what it still needs. Null when it can.</summary>
+    static string? TraplessProblem(ActiveHuntingAnimal animal) =>
+        CanGoTrapless(animal) ? null
+        : !animal.Animal.EnableTrapless ? Targets.W("targets.no_trapless_for_animal", "this animal cannot be hunted without a trap")
+        : Targets.W("targets.trapless_locked", "trapless hunting is locked for it: {why}", ("why", Missing(animal.Animal.TraplessRequirements!)));
 
     /// <summary>Sets an animal's trap the way the Hunting page does: "" hunts it without one, an id picks that trap.</summary>
     static bool SetTrap(ActiveHuntingAnimal animal, string trapId)

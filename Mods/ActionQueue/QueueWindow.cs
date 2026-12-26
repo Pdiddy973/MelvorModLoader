@@ -382,7 +382,7 @@ public sealed partial class QueueWindow
         what.AddChild(_target.Control);
         _mode.TooltipText = Lang.T("window.tick_step_makes_recipe_other", "Tick it and this step makes the recipe this other way (as the switch under the recipe on the skill's page);\nuntick it and the step makes it the normal way. The queue sets the game's switch when the step starts.");
         what.AddChild(_mode);
-        _trapPick.TooltipText = Lang.T("window.trap_tooltip", "The trap this hunt uses. With one trap picked the step uses only that one: it is skipped when the bank has none\nand ends when they run out. \"Trap as set\" keeps the Hunting page's choice (or takes one the bank holds).");
+        _trapPick.TooltipText = Lang.T("window.trap_tooltip", "The trap this hunt uses. With one trap picked the step uses only that one: it is skipped when the bank has none\nand ends when they run out. \"Trap as set\" keeps the Hunting page's choice (or takes one the bank holds).\n\"Trapless\" hunts without a trap; it is only listed for animals that allow it, and the step is skipped while it is locked.");
         _baitPick.TooltipText = Lang.T("window.bait_tooltip", "Whether this hunt uses the animal's bait. With the bait on, the step is skipped when the bank has none and ends when it runs out;\n\"Bait as set\" keeps the box on the Hunting page as it is.");
         what.AddChild(_trapPick);
         what.AddChild(_baitPick);
@@ -2224,7 +2224,7 @@ public sealed partial class QueueWindow
         bool hunt = !Pseudo && _skillPick.Selected >= 0 && _skillPick.Selected < _skills.Count && _target.Selected is { }
             && _skills[_skillPick.Selected].Action is GamesByMalcs.Melvor2.Entities.Hunting.HuntingActionComponent;
         string key = hunt ? $"{_skills[_skillPick.Selected].Entity.Id}|{_target.Selected!.Value.Id}" : "";
-        if (key == _huntFor) return;
+        if (key == _huntFor) { if (hunt) MarkTrapless(); return; }   // (it may have been unlocked since)
         _huntFor = key;
         _trapPick.Clear();
         _trapIds.Clear();
@@ -2237,7 +2237,7 @@ public sealed partial class QueueWindow
         _trapPick.AddItem(Lang.T("window.trap_as_set", "Trap as set"));
         _trapIds.Add(null);
         foreach (var (trapId, name) in traps) { _trapPick.AddItem(name); _trapIds.Add(trapId); }
-        if (trapless) AddNoTrap();
+        if (trapless) AddTrapless();
         _trapPick.Select(0);
         _trapPick.Visible = traps.Count > 0 || trapless;
         if (Targets.BaitName(action, id) is { } bait)
@@ -2250,19 +2250,33 @@ public sealed partial class QueueWindow
         }
     }
 
-    void AddNoTrap()
+    static string TraplessName => Lang.T("window.trapless", "Trapless");
+
+    void AddTrapless()
     {
-        _trapPick.AddItem(Lang.T("window.no_trap", "No trap"));
+        _trapPick.AddItem(TraplessName);
         _trapIds.Add("");
+        MarkTrapless();
     }
 
-    /// <summary>An edited hunt step's trap and bait back into their lists ("No trap" kept even when the game does not allow it now).</summary>
+    /// <summary>"Trapless" says when it is locked, and why in its tooltip. It can still be picked, as a locked recipe can:
+    /// an earlier step may unlock it, and the queue skips the step when none did.</summary>
+    void MarkTrapless()
+    {
+        int at = _trapIds.IndexOf("");
+        if (at < 0 || _target.Selected is not { } animal) return;
+        string? why = Targets.TraplessLocked(_skills[_skillPick.Selected].Action, animal.Value.Id);
+        _trapPick.SetItemText(at, why == null ? TraplessName : Lang.T("window.trapless_locked", "Trapless (locked)"));
+        _trapPick.SetItemTooltip(at, why == null ? "" : char.ToUpper(why[0]) + why[1..] + ".");
+    }
+
+    /// <summary>An edited hunt step's trap and bait back into their lists ("Trapless" kept even when the game has no such hunt for the animal).</summary>
     void LoadHunt(Step s)
     {
         if (!_trapPick.Visible && !_baitPick.Visible) return;
         if (_trapPick.Visible)
         {
-            if (s.Mode == "" && !_trapIds.Contains("")) AddNoTrap();
+            if (s.Mode == "" && !_trapIds.Contains("")) AddTrapless();
             _trapPick.Select(Math.Max(0, _trapIds.IndexOf(s.Mode)));
         }
         if (_baitPick.Visible) _baitPick.Select(Math.Max(0, Array.IndexOf(s_baitChoices, s.Bait)));
@@ -3261,7 +3275,7 @@ public sealed partial class QueueWindow
         if (_trapPick.Visible && _trapPick.Selected > 0)
         {
             step.Mode = _trapIds[_trapPick.Selected];
-            step.Name += $" ({_trapPick.GetItemText(_trapPick.Selected)})";
+            step.Name += $" ({(step.Mode == "" ? TraplessName : _trapPick.GetItemText(_trapPick.Selected))})";
         }
         if (_baitPick.Visible && _baitPick.Selected > 0)
         {

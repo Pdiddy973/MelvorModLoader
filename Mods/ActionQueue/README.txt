@@ -736,11 +736,15 @@ GOOD TO KNOW
   chosen, or none left, a trap the bank holds); "Bait as set" leaves the bait box as it is.
   A trap picked there is the only one the step uses: it is skipped when the bank has none,
   and ends ("done: out of ...") when they run out, instead of the game swapping to another
-  trap. "No trap" hunts without one, where the game allows it. "[bait]: on" skips the step
-  when the bank has no bait for it and ends it when the bait runs out, instead of hunting on
-  without; "[bait]: off" hunts without bait. When an earlier step makes the trap or bait the
-  step ran out of, it waits for that. The choices are set on the Hunting page as the step
-  starts, stay in saved queues and share codes (AQ15:...), and show in the step's name.
+  trap. "Trapless" hunts without a trap. It is only listed for animals the game has trapless
+  hunting for, and says "(locked)" while its requirements are not met (point at it to see
+  them). A step that is still locked when its turn comes is skipped and says what it needs;
+  one that gets locked while it runs ends. It never uses traps instead. "[bait]: on" skips
+  the step when the bank has no bait for it and ends it when the bait runs out, instead of
+  hunting on without; "[bait]: off" hunts without bait. When an earlier step makes the
+  trap or bait the step ran out of, it waits for that. The choices are set on the Hunting
+  page as the step starts, stay in saved queues and share codes (AQ15:...), and show in
+  the step's name.
   For a step that picked its own trap or bait, changing that on the Hunting page while the
   step runs pauses the queue.
 - Fishing priority and bait: a fishing step has a priority list and a bait list next to it.
