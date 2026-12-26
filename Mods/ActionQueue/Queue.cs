@@ -2628,7 +2628,9 @@ public static partial class Queue
             NowRunning(game, step, action, "took over what was already running");
             return;
         }
-        bool earlier = MoreComing(game, step, action, Targets.HuntAwaited(action, target));
+        // (Locked trapless hunting is no material: only an earlier step can still unlock it, not something that makes its bait.)
+        bool locked = Targets.HuntRunOut(action, target, out string lacks) != null && lacks == "";
+        bool earlier = locked ? EarlierAtWork(step) : MoreComing(game, step, action, Targets.HuntAwaited(action, target));
         string problem;
         if (earlier)
         {
@@ -3351,11 +3353,12 @@ public static partial class Queue
         }
         // A hunt whose own trap or bait has run out (or a fishing step whose own bait has): the game would swap to another
         // trap or go on without bait, so the step ends there (or waits, when an earlier step is still making the one it ran out of).
-        if (Targets.HuntRunOut(action, wanted, out _) is { } runOut)
+        if (Targets.HuntRunOut(action, wanted, out string missing) is { } runOut)
         {
             Target awaited = Targets.HuntAwaited(action, wanted);
             if (!action.TryStop()) action.TryStop(force: true);
-            if (MoreComing(game, step, action, awaited)) { step.Pile = 0; step.GrewAt = s_clock; Wait(step, WaitingText(step)); }
+            // (nothing missing: trapless hunting got locked, and no material brings that back)
+            if (missing != "" && MoreComing(game, step, action, awaited)) { step.Pile = 0; step.GrewAt = s_clock; Wait(step, WaitingText(step)); }
             else End(step, StepStatus.Done, Lang.F("state.done_because", "done: {why}", ("why", runOut)));
             return;
         }
