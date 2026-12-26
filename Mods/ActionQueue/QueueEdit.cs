@@ -249,6 +249,19 @@ public static partial class Queue
         return copies;
     }
 
+    /// <summary>Moves some of a loop's steps into another loop that is not running either, before or after one of its steps.</summary>
+    public static bool MoveToLoop(Step from, IReadOnlyCollection<Step> moving, Step to, Step anchor, bool after)
+    {
+        if (from == to || !LoopEditable(from) || !LoopEditable(to)) return false;
+        var block = from.Inner!.Where(moving.Contains).ToList();
+        if (block.Count == 0) return false;
+        from.Inner!.RemoveAll(block.Contains);
+        from.Name = LoopName(from.Inner.Count);
+        to.Inner!.InsertRange(PlaceIn(to.Inner, anchor, after), block);
+        LoopChanged(to);
+        return true;
+    }
+
     /// <summary>Takes some of a loop's steps out into the list, before or after a step of the list (null: the end of the lane).</summary>
     public static List<Step> MoveOutOfLoop(Step loop, IReadOnlyCollection<Step> moving, Step? anchor, bool after, int? lane = null)
     {

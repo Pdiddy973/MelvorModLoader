@@ -62,6 +62,14 @@ public sealed partial class QueueWindow
         return loop == null ? null : (loop, steps);
     }
 
+    /// <summary>The loop whose steps are all that is selected, and those steps in order, whether it runs or not (null: something else is).</summary>
+    (Step Loop, List<Step> Steps)? SelectedOfLoop()
+    {
+        if (SelectedInner() is { Steps.Count: > 0 } inner) return inner;
+        List<Step> steps = SelectedSteps();
+        return steps.Count > 0 && Queue.OwnerOf(steps[0]) is { } loop && steps.All(s => Queue.OwnerOf(s) == loop) ? (loop, steps) : null;
+    }
+
     /// <summary>
     /// These of a loop's own steps selected, the others not, the loop opened to show them. With <paramref name="open"/>
     /// false (the list painted again) the same ones only, nothing opened or unselected.
@@ -204,8 +212,9 @@ public sealed partial class QueueWindow
         if (e is InputEventMouseButton { Pressed: true } click) _ctrlClick = click.CtrlPressed || click.MetaPressed;
         if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right } rightOn && _table.GetItemAtPosition(rightOn.Position) is { } innerRow && InnerOf(innerRow) is { } pair)
         {
-            // A loop's own step: its own menu (edit, move, take out of the loop, remove).
+            // A loop's own step: its own menu (edit, copy, move, take out of the loop, remove).
             if (!Enumerable.Range(0, _table.Columns).Any(innerRow.IsSelected)) SelectInner(pair.Loop, new[] { pair.Step });
+            _innerMenu.SetItemDisabled(_innerMenu.GetItemIndex(InnerPaste), s_clipboard.Count == 0);
             _innerMenu.Popup(new Rect2I((Vector2I)(_table.GetScreenPosition() + rightOn.Position), Vector2I.Zero));
             _table.AcceptEvent();
             return;
@@ -260,7 +269,7 @@ public sealed partial class QueueWindow
     const int MenuRunFrom = 0, MenuEdit = 1, MenuCopy = 2, MenuPaste = 3, MenuDuplicate = 4, MenuSaveSelected = 5, MenuRemove = 6, MenuMoveTop = 7, MenuLoop = 8, MenuUngroup = 9, MenuAddToLoop = 10, MenuIntoLoop = 11;
 
     PopupMenu _innerMenu = null!;
-    const int InnerEdit = 0, InnerUp = 1, InnerDown = 2, InnerOut = 3, InnerRemove = 4, InnerAdd = 5;
+    const int InnerEdit = 0, InnerUp = 1, InnerDown = 2, InnerOut = 3, InnerRemove = 4, InnerAdd = 5, InnerCopy = 6, InnerPaste = 7, InnerDuplicate = 8;
 
     /// <summary>"Move into a loop": the loops the selected steps can go into, in the menu's order.</summary>
     PopupMenu _loopMenu = null!;
@@ -271,6 +280,10 @@ public sealed partial class QueueWindow
     {
         _innerMenu.AddItem(Lang.T("window.edit", "Edit"), InnerEdit);
         _innerMenu.AddItem(Lang.T("window.menu.add_after_in_loop", "Add new steps after this one..."), InnerAdd);
+        _innerMenu.AddSeparator();
+        _innerMenu.AddItem(Lang.T("window.menu.copy", "Copy  (Ctrl+C)"), InnerCopy);
+        _innerMenu.AddItem(Lang.T("window.menu.paste", "Paste after the selection  (Ctrl+V)"), InnerPaste);
+        _innerMenu.AddItem(Lang.T("window.menu.duplicate", "Duplicate  (Ctrl+D)"), InnerDuplicate);
         _innerMenu.AddSeparator();
         _innerMenu.AddItem(Lang.T("window.move_up", "Move up"), InnerUp);
         _innerMenu.AddItem(Lang.T("window.move_down", "Move down"), InnerDown);
@@ -283,6 +296,9 @@ public sealed partial class QueueWindow
             {
                 case InnerEdit: EditSelected(); break;
                 case InnerAdd: if (SelectedInner() is { Steps.Count: > 0 } on) StartAddToLoop(on.Loop, on.Steps[^1]); break;
+                case InnerCopy: CopySelected(); break;
+                case InnerPaste: PasteAfterSelected(); break;
+                case InnerDuplicate: DuplicateSelected(); break;
                 case InnerUp: MoveSelected(-1); break;
                 case InnerDown: MoveSelected(1); break;
                 case InnerOut: TakeOutOfLoop(); break;
@@ -472,34 +488,52 @@ public sealed partial class QueueWindow
 
     void CopySelected()
     {
-        List<Step> steps = SelectedSteps();
+        var own = SelectedInner();
+        List<Step> steps = own?.Steps ?? SelectedSteps();
         if (steps.Count == 0) { Say(Lang.T("window.select_step_first", "Select a step first.")); return; }
-        s_clipboard = Queue.CopiesOf(steps);
+        s_clipboard = own != null ? steps.Select(Queue.CopyOf).ToList() : Queue.CopiesOf(steps);
         Say(Lang.P("window.copied", s_clipboard.Count, "Copied {count} step: Paste puts it after the selected step.", "Copied {count} steps: Paste puts them after the selected step."));
     }
 
     void PasteAfterSelected()
     {
         if (s_clipboard.Count == 0) { Say(Lang.T("window.nothing_copied", "Nothing is copied yet: select steps and press Copy (Ctrl+C) first.")); return; }
+        // After a loop's step: into that loop (a copied loop cannot go in one, so it goes after it).
         // After the last selected step (the list's order), in its lane; with nothing selected, where new steps go (the end,
         // or the top with "Add at the top") in the lane chosen for new steps.
-        Step? after = SelectedSteps().OrderBy(s => Queue.Steps.IndexOf(s)).LastOrDefault();
+        var own = SelectedOfLoop();
+        Step? after = own?.Loop ?? SelectedSteps().OrderBy(s => Queue.Steps.IndexOf(s)).LastOrDefault();
         int lane = after != null ? Math.Clamp(after.Lane, 1, Queue.MaxLanes) : NewLane;
         List<Step> pasted = s_clipboard.Select(Queue.CopyOf).ToList();
         foreach (Step s in pasted) s.Lane = lane;
-        Queue.InsertSteps(after != null ? Queue.Steps.IndexOf(after) + 1 : NewIndex(lane), pasted);
-        SelectSteps(pasted);
+        if (own is { } into && Queue.AddInner(into.Loop, pasted, into.Steps[^1])) ShowInLoop(into.Loop, pasted);
+        else
+        {
+            Queue.InsertSteps(after != null ? Queue.Steps.IndexOf(after) + 1 : NewIndex(lane), pasted);
+            SelectSteps(pasted);
+        }
         Say(Lang.P("window.pasted", pasted.Count, "Pasted {count} step.", "Pasted {count} steps."));
     }
 
     void DuplicateSelected()
     {
-        List<Step> steps = SelectedSteps();
-        if (steps.Count == 0) { Say(Lang.T("window.select_step_first", "Select a step first.")); return; }
-        List<Step> ordered = steps.OrderBy(s => Queue.Steps.IndexOf(s)).ToList();
-        List<Step> copies = Queue.CopiesOf(ordered);   // (each keeps its own lane)
-        Queue.InsertSteps(Queue.Steps.IndexOf(ordered[^1]) + 1, copies);
-        SelectSteps(copies);
+        List<Step> copies;
+        if (SelectedOfLoop() is { } own)
+        {
+            // A loop's steps: the copies go into the loop too.
+            copies = own.Steps.Select(Queue.CopyOf).ToList();
+            Queue.AddInner(own.Loop, copies, own.Steps[^1]);
+            ShowInLoop(own.Loop, copies);
+        }
+        else
+        {
+            List<Step> steps = SelectedSteps();
+            if (steps.Count == 0) { Say(Lang.T("window.select_step_first", "Select a step first.")); return; }
+            List<Step> ordered = steps.OrderBy(s => Queue.Steps.IndexOf(s)).ToList();
+            copies = Queue.CopiesOf(ordered);   // (each keeps its own lane)
+            Queue.InsertSteps(Queue.Steps.IndexOf(ordered[^1]) + 1, copies);
+            SelectSteps(copies);
+        }
         Say(Lang.P("window.duplicated", copies.Count, "Duplicated {count} step.", "Duplicated {count} steps."));
     }
 
@@ -621,12 +655,20 @@ public sealed partial class QueueWindow
         Say(Lang.P("window.moved_steps", steps.Count, "Moved {count} step.", "Moved {count} steps."));
     }
 
-    /// <summary>A loop's own steps let go: between its other steps they move; anywhere else in the list they leave the loop.</summary>
+    /// <summary>A loop's own steps let go: between its other steps they move; between another loop's they go into that one;
+    /// anywhere else in the list they leave the loop.</summary>
     void DropInner(Step loop, List<Step> steps, TreeItem? row, int section)
     {
         if (row != null && InnerOf(row) is { } on)
         {
-            if (on.Loop != loop) return;
+            if (on.Loop != loop)
+            {
+                List<Step> mine = steps;
+                if (!Queue.MoveToLoop(loop, mine, on.Loop, on.Step, after: section > 0)) return;
+                ShowInLoop(on.Loop, mine);
+                Say(Lang.P("window.into_loop", mine.Count, "Put {count} step in the loop.", "Put {count} steps in the loop."));
+                return;
+            }
             if (Queue.MoveInner(loop, steps, on.Step, after: section > 0)) SelectInner(loop, steps);
             return;
         }
