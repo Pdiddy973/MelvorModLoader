@@ -433,7 +433,7 @@ of their own:
     that was all the queue did, the queue ends, also with "Repeat the queue" on.
   - A loop whose goal is about something your game does not have is skipped.
   - Copy, Paste and Duplicate work on a loop's steps too: what is put after one of them goes into
-    that loop. Its steps can also be dragged into another loop.
+    that loop. Its steps can also be dragged into another loop, except one at work right now.
   - One level only: a loop cannot hold another loop.
   - It runs in place: when its turn comes, its steps appear under it in the list (no step
     number) and run like any other step, highlighted while they work; the steps after the

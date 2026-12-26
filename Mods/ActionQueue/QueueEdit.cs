@@ -226,14 +226,17 @@ public static partial class Queue
         return anchor != null && MoveInner(loop, ordered, anchor, after: by > 0);
     }
 
-    /// <summary>Moves steps of the list into a loop, before or after one of its steps (null: to its end).</summary>
+    /// <summary>Moves steps of the list, or of another loop that runs, into a loop, before or after one of its steps (null: to its end).</summary>
     public static List<Step> MoveIntoLoop(IReadOnlyCollection<Step> moving, Step loop, Step? anchor, bool after)
     {
         var block = Steps.Where(moving.Contains).ToList();
-        if (block.Count == 0 || !LoopTakes(loop) || block.Any(s => s.IsLoop || s.IsMember || Running && s.Run is RunState.Running or RunState.Waiting)) return new();
+        if (block.Count == 0 || !LoopTakes(loop) || block.Any(s => s.IsLoop || OwnerOf(s) == loop || Running && s.Run is RunState.Running or RunState.Waiting)) return new();
         foreach (Step s in block) StopOwn(s);
         bool lanesBefore = Steps.Select(LaneOf).Distinct().Count() > 1;
+        List<Step> open = OpenLoops();
         Steps.RemoveAll(block.Contains);
+        LeftEmpty(open);
+        foreach (Step left in open.Where(l => MembersOf(l).Count > 0)) left.Name = LoopName(MembersOf(left).Count);
         if (MembersOf(loop).Count > 0)
         {
             LanesLeft(lanesBefore);
