@@ -3360,6 +3360,7 @@ public sealed partial class QueueWindow
     /// <summary>A new step goes at the end (or the top); a step being edited goes back in its place.</summary>
     void Put(Step step)
     {
+        FollowLoop();
         step.If = _ifForAdd?.Copy();
         step.Loadouts = step.Entity == "MelvorBase:Combat" ? Queue.CleanLoadouts(_gearForAdd) : null;
         if (_editingIn is { } loop && _editing is { } old)
@@ -3393,6 +3394,7 @@ public sealed partial class QueueWindow
     bool AddToLoop(IReadOnlyCollection<Step> steps)
     {
         if (_addInto is not { } loop) return false;
+        FollowLoop();
         if (!Queue.AddInner(loop, steps, _addAfter)) { Say(Lang.T("queue.loop_inside_loop", "These are a loop's own steps: a loop cannot hold another loop.")); return false; }
         if (_addAfter != null) _addAfter = steps.Last();
         ShowInLoop(loop, steps);
@@ -3425,6 +3427,19 @@ public sealed partial class QueueWindow
         PaintAddLabels();
         Say(after == null ? Lang.T("window.loop_add_end", "New steps go to the end of the loop: choose one above and press \"Add to the loop\".")
             : Lang.F("window.loop_add_after", "New steps go into the loop after {name}: choose one above and press \"Add to the loop\".", ("name", Queue.Shown(after))));
+    }
+
+    /// <summary>
+    /// A loop that starts or ends puts copies in the place of its steps: the step open in the form, and the one new steps
+    /// go after, are those copies from then on.
+    /// </summary>
+    void FollowLoop()
+    {
+        while (_addAfter?.Now is { } next) _addAfter = next;
+        if (_editing?.Now == null) return;
+        while (_editing.Now is { } next) _editing = next;
+        _editingIn = Queue.Steps.Contains(_editing) ? null : Queue.Steps.FirstOrDefault(s => s.Inner?.Contains(_editing) == true);
+        if (_editingIn != null) _addButton.Text = Lang.T("window.save_loop_step", "Save the loop's step");   // (else the list's painting says which step)
     }
 
     void EndEdit()
@@ -3727,7 +3742,8 @@ public sealed partial class QueueWindow
     {
         int index = SelectedIndex();
         if (index < 0 || index >= Queue.Steps.Count) { Say(Lang.T("window.select_step_list_first_then", "Select a step in the list first, then press \"Run from here\".")); return; }
-        if (Queue.RunFrom(index)) SelectRow(index);
+        Step step = Queue.Steps[index];
+        if (Queue.RunFrom(index)) SelectRow(Queue.Steps.IndexOf(step));   // (a loop above it may have taken its steps back)
     }
 
     /// <summary>For tests: "Run from here" on a step, as the button does; whether the button can be pressed; the right-click menu.</summary>
@@ -3939,6 +3955,7 @@ public sealed partial class QueueWindow
     {
         // A drag under way keeps its rows: the list is painted again once it is let go (Codex and Gemini).
         if ((_dragSteps != null || _dragInner != null) && _table.GetViewport()?.GuiIsDragging() == true) { _repaintLater = true; return; }
+        FollowLoop();
         int focus = SelectedIndex();
         Step? focused = focus >= 0 && focus < Queue.Steps.Count ? Queue.Steps[focus] : null;
         List<Step> keep = SelectedSteps();

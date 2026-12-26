@@ -76,7 +76,11 @@ public sealed partial class QueueWindow
     /// </summary>
     void SelectInner(Step loop, IReadOnlyCollection<Step> steps, bool open = true)
     {
-        if (open) _table.DeselectAll();
+        if (open)
+        {
+            _table.DeselectAll();
+            _openLoops.Add(loop);   // (it stays open when the list is painted again)
+        }
         _syncingRows = true;
         foreach (TreeItem row in AllRows())
             if (InnerOf(row) is { } pair && pair.Loop == loop && steps.Contains(pair.Step))
@@ -219,6 +223,15 @@ public sealed partial class QueueWindow
             _table.AcceptEvent();
             return;
         }
+        // A loop's own step that is one of several selected: the group is kept for a drag, as with the queue's steps below.
+        if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left, CtrlPressed: false, ShiftPressed: false, MetaPressed: false } innerPress
+            && _table.GetItemAtPosition(innerPress.Position) is { } groupRow && InnerOf(groupRow) is { } grouped
+            && SelectedInner() is { Steps.Count: > 1 } group && group.Loop == grouped.Loop && group.Steps.Contains(grouped.Step))
+        {
+            _pressedInGroup = groupRow;
+            _table.AcceptEvent();
+            return;
+        }
         if (e is InputEventMouseButton { Pressed: true } press && _table.GetItemAtPosition(press.Position) is { } row && (int)row.GetMetadata(0) is int at && at >= 0)
         {
             bool selected = Enumerable.Range(0, _table.Columns).Any(row.IsSelected);
@@ -250,7 +263,9 @@ public sealed partial class QueueWindow
         if (e is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left } && _pressedInGroup is { } pressed)
         {
             _pressedInGroup = null;
-            if (_dragSteps == null && GodotObject.IsInstanceValid(pressed) && (int)pressed.GetMetadata(0) is int one && one >= 0) SelectRow(one);
+            if (_dragSteps != null || _dragInner != null || !GodotObject.IsInstanceValid(pressed)) return;
+            if ((int)pressed.GetMetadata(0) is int one && one >= 0) SelectRow(one);
+            else if (InnerOf(pressed) is { } alone) SelectInner(alone.Loop, new[] { alone.Step });
             return;
         }
         if (e is InputEventKey { Pressed: true, Echo: false } key && (key.CtrlPressed || key.MetaPressed))
@@ -580,6 +595,7 @@ public sealed partial class QueueWindow
             if (!Enumerable.Range(0, _table.Columns).Any(innerRow.IsSelected)) SelectInner(pair.Loop, new[] { pair.Step });
             if (SelectedInner() is not { } sel || sel.Loop != pair.Loop) return default;
             _dragInner = sel;
+            _pressedInGroup = null;
             var innerLabel = new Label { Text = sel.Steps.Count == 1 ? Queue.Shown(sel.Steps[0]) : Lang.F("window.drag_steps", "{count} steps", ("count", sel.Steps.Count)), Theme = s_theme };
             innerLabel.AddThemeColorOverride("font_color", Style.Accent);
             _table.SetDragPreview(innerLabel);

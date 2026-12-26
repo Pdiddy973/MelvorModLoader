@@ -274,7 +274,12 @@ public static partial class Queue
         loop.Inner!.RemoveAll(block.Contains);
         int to = lane ?? (anchor != null ? LaneOf(anchor) : LaneOf(loop));
         var copies = block.Select(Copy).ToList();
-        foreach (Step c in copies) c.Lane = Math.Clamp(to, 1, MaxLanes);
+        foreach (Step c in copies)
+        {
+            c.Lane = Math.Clamp(to, 1, MaxLanes);
+            // out of a loop that is over this round: over too, as with "Ungroup loop" (it does not run again before the round is over)
+            if ((Running || s_resume) && loop.Run == RunState.Done) { c.Run = RunState.Done; c.Ran = Worked(loop); Say(c, loop.Status, loop.State); }
+        }
         int at = anchor != null && Steps.IndexOf(anchor) is int i && i >= 0 ? (after ? i + 1 : i)
             : Steps.FindLastIndex(s => LaneOf(s) == to) + 1 is int end && end > 0 ? end : Steps.Count;
         // Dropped below a running loop: after its steps; between its steps: they become that loop's.
