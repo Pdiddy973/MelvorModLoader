@@ -281,7 +281,10 @@ tooltip says what it needs, and one that needs a Mastery Guild rank, such as Ski
 shows that rank instead of its price) and can still be queued for later.
   - Something that gives an item: pick how many of it the bank should hold. The step buys
     only what is missing, so in a loop or with "start over at the end" it tops the bank up
-    each round.
+    each round. For something that can be worn or go in a toolbelt (arrows, bolts, potions...)
+    what is worn or in a toolbelt counts too, and the step reads "until you have 500 (in the
+    bank and worn)": "Buy, then Equip" in a queue that starts over only buys what was used up,
+    not a new stack each time round.
   - An upgrade (anything that gives no item; the shop sells each one once): there is no
     number to fill in, only "only if" if you want one. The step reads "buy the upgrade"
     and simply buys it.
@@ -289,7 +292,8 @@ shows that rank instead of its price) and can still be queued for later.
   - The purchase waits until the steps before it are finished, like a sale, and nothing
     after it starts before it is done.
   - It buys through the game's own shop, at the shop's price and within its buy limits.
-    Short of money, it buys as many as you can pay for, and says what it paid. With nothing
+    Short of money, it buys as many as you can pay for, and says how many items it bought
+    and what it paid ("bought 1,000 Bone Arrows for 40,000 Slayer Coins"). With nothing
     to pay with, or a requirement not met, the step is skipped and says why: for a Mastery
     Guild rank, which one ("skipped: needs the Skilled Chef rank of the Cooking Mastery
     Guild"). The shop's purchases that need a rank (game 0.11.9): Skilled Chef (Cooking:

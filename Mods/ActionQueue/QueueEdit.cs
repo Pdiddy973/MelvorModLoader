@@ -562,9 +562,19 @@ public static partial class Queue
             }
             if (step.IsBuy)
             {
-                // (0.27.0) up to its number in the bank, if the money lasts: counted as bought; what it pays with is not judged
-                if (step.IsBuyItem) stock[step.Subject] = Math.Max(Have(step.Subject), step.Amount);
-                if (PurchaseOf(game, step.TargetId) is { } ware) foreach (var cost in ware.Costs.Items) unsure.Add(cost.Item.Id);
+                // (0.27.0) up to its number, with what is worn or in a toolbelt, if the money lasts: counted as bought;
+                // what it pays with is not judged
+                if (PurchaseOf(game, step.TargetId) is not { } ware) { if (step.IsBuyItem) unsure.Add(step.Subject); continue; }
+                if (step.IsBuyItem)
+                {
+                    if (ProvidedItem(ware) is { } give && give.Item.Id == step.Subject)
+                    {
+                        double have = Have(step.Subject), held = have + InUse(game, give.Item);
+                        if (held < step.Amount) stock[step.Subject] = have + Math.Ceiling((step.Amount - held) / give.Each) * give.Each;
+                    }
+                    else unsure.Add(step.Subject);
+                }
+                foreach (var cost in ware.Costs.Items) unsure.Add(cost.Item.Id);
                 continue;
             }
             if (step.IsEquip || step.IsUnequip) { unsure.Add(step.TargetId); continue; }

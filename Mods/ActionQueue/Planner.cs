@@ -283,9 +283,12 @@ public static class Planner
                 if (step.IsBuyItem)
                 {
                     if (Queue.ProvidedItem(purchase) is not { } give || give.Item.Id != step.Subject) continue;
-                    long have = Now(give.Item), holds = (long)Math.Ceiling(step.Amount);
-                                        times = (holds - have + give.Each - 1) / give.Each;
-                    stock[give.Item] = holds;
+                    // (what is worn or in a toolbelt counts towards its number, as when the step runs; it already has
+                    // enough: it buys nothing and pays nothing)
+                    long have = Now(give.Item), held = have + Queue.InUse(game, give.Item), holds = (long)Math.Ceiling(step.Amount);
+                    if (held >= holds) continue;
+                    times = (holds - held + give.Each - 1) / give.Each;
+                    stock[give.Item] = have + times * give.Each;
                 }
                 foreach (var cost in purchase.Costs.Items) stock[cost.Item] = Math.Max(0, Now(cost.Item) - times * cost.Quantity);
                 continue;

@@ -224,13 +224,18 @@ public sealed class Step : IGoal
     [JsonIgnore] public bool IsSell => Entity == SellEntity;
     /// <summary>
     /// A "buy" step (0.27.0): TargetId is a shop purchase. One that gives an item (Subject: that item, SubjectName its
-    /// name) buys until the bank holds Amount of it; any other is an upgrade the shop sells once, and is bought once
+    /// name) buys until you have Amount of it, in the bank and worn or in a toolbelt; any other is an upgrade the shop sells once, and is bought once
     /// (Amount 1). Bank slots are not offered. Its own entity: an older version skips it as unknown.
     /// </summary>
     public const string BuyEntity = "ActionQueue:Buy";
     [JsonIgnore] public bool IsBuy => Entity == BuyEntity;
-    /// <summary>A buy step for a purchase that gives an item: its Amount is what the bank should hold, not how many to buy.</summary>
+    /// <summary>A buy step for a purchase that gives an item: its Amount is how many to have, not how many to buy.</summary>
     [JsonIgnore] public bool IsBuyItem => IsBuy && Subject != "";
+    /// <summary>
+    /// A buy step's <see cref="Extra"/> for an item that can be worn, or go in a toolbelt: what is in use counts with the
+    /// bank (it always does when the step runs; this only words the goal to match).
+    /// </summary>
+    public const string BuyCountsWorn = "worn", BuyCountsToolbelt = "toolbelt";
     /// <summary>An "equip" step: TargetId is an item from the bank (Amount: how many of a stack to keep in the bank), or
     /// <see cref="LoadoutPrefix"/> + a loadout id to switch to that loadout.</summary>
     public const string EquipEntity = "ActionQueue:Equip";
@@ -320,6 +325,8 @@ public sealed class Step : IGoal
         ? Lang.F("goal.with_loadouts", "{goal}, loadout by monster", ("goal", GoalAlone)) : GoalAlone;
 
     [JsonIgnore] string GoalAlone => IsSell ? (Amount <= 0 ? Lang.T("goal.sell_all", "sell all of them") : Lang.F("goal.sell_all_but", "sell all but {amount:N0}", ("amount", Amount)))
+        : IsBuyItem && Extra == BuyCountsWorn ? Lang.F("goal.buy_until_have_worn", "until you have {amount:N0} (in the bank and worn)", ("amount", Amount))
+        : IsBuyItem && Extra == BuyCountsToolbelt ? Lang.F("goal.buy_until_have_toolbelt", "until you have {amount:N0} (in the bank and toolbelts)", ("amount", Amount))
         : IsBuyItem ? Lang.F("goal.buy_until_holds", "until the bank holds {amount:N0}", ("amount", Amount))
         : IsBuy ? Lang.T("goal.buy_upgrade", "buy the upgrade")
         : IsSwitch ? GoOnText()
@@ -601,7 +608,8 @@ public static partial class Queue
     static bool Worked(Step s) => s.Ran && !s.IsEquip && !s.IsUnequip && (!s.IsLoop || s.LoopWorked);   // (a loop: whether its steps did)
     /// <summary>A step whose action runs now (a running loop is not one: its steps are).</summary>
     internal static bool AtWork(Step s) => s.Run == RunState.Running && !s.IsLoop;
-    /// <summary>True while an Unequip puts things back in the bank: that is not something gained (a "make N more" step does not count it).</summary>
+    /// <summary>True while an Unequip puts things back in the bank or a buy step buys (0.27.0): that is not something
+    /// gained (a "make N more" step does not count it).</summary>
     static bool s_takingBack;
     static volatile bool s_died;   // set from the game's own thread too (a death while offline progress is computed)
     /// <summary>True after a pause: the next Start carries on (finished steps stay finished, wherever they are now).</summary>

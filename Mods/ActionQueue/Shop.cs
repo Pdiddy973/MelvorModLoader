@@ -8,6 +8,8 @@ using GamesByMalcs.Melvor2.Data.Currencies;
 using GamesByMalcs.Melvor2.Data.Items;
 using GamesByMalcs.Melvor2.Data.Recipes;
 using GamesByMalcs.Melvor2.Entities;
+using GamesByMalcs.Melvor2.Entities.Combat;
+using GamesByMalcs.Melvor2.Components.Toolbelt;
 using GamesByMalcs.Melvor2.Entities.Shop;
 
 namespace ActionQueue;
@@ -48,6 +50,42 @@ public static partial class Queue
     {
         try { return purchase.Provides.Items.FirstOrDefault() is { } q ? (q.Item, Math.Max(1, (long)q.Quantity)) : null; }
         catch (Exception) { return null; }
+    }
+
+    /// <summary>
+    /// How many of an item are worn or in a toolbelt: a buy step counts them with the bank (an Equip step after it
+    /// empties the bank into the slot, and a queue that starts over would otherwise buy again each time round).
+    /// </summary>
+    internal static long InUse(Game game, Item item)
+    {
+        long n = 0;
+        try
+        {
+            if (item.Capabilities.TryGet<GamesByMalcs.Melvor2.Components.Equipment.EquipmentCapability>(out _)
+                && game.Entities.TryGetObjectById(CombatId, out GameEntity? e) && e is CombatEntity combat && combat.Equipment.IsItemEquipped(item))
+                n += Math.Max(1, combat.Equipment.GetEquippedQuantity(item));
+        }
+        catch (Exception) { }
+        try
+        {
+            if (item.Capabilities.TryGet<ToolbeltCapability>(out _))
+                foreach (var belt in Toolbelts(game))
+                    if (belt.Toolbelt.IsItemEquipped(item)) n += Math.Max(0, belt.Toolbelt.GetEquippedQuantity(item));
+        }
+        catch (Exception) { }
+        return n;
+    }
+
+    /// <summary>Whether an item can be worn or go in a toolbelt: then a buy step's number counts those too (its <see cref="Step.Extra"/>).</summary>
+    internal static string InUseKind(Item item)
+    {
+        try
+        {
+            if (item.Capabilities.TryGet<GamesByMalcs.Melvor2.Components.Equipment.EquipmentCapability>(out _)) return Step.BuyCountsWorn;
+            if (item.Capabilities.TryGet<ToolbeltCapability>(out _)) return Step.BuyCountsToolbelt;
+        }
+        catch (Exception) { }
+        return "";
     }
 
     /// <summary>How many of a purchase the bank and the wallet can pay for now (long.MaxValue: it costs nothing).</summary>
@@ -128,15 +166,31 @@ public static partial class Queue
         {
             // (saved for a purchase that gave this item: one that no longer does is not bought by the bank's number)
             if (provided is not { } give || give.Item.Id != step.Subject) { End(step, StepStatus.Skipped, Lang.F("queue.skipped_buy_no_longer_gives", "skipped: it no longer gives {item}", ("item", step.SubjectName != "" ? step.SubjectName : step.Subject))); return; }
-            long owned = (long)shop.Inventory.GetQuantity(give.Item), goal = (long)Math.Max(1, Math.Floor(step.Amount));
-            if (owned >= goal) { End(step, StepStatus.Done, Lang.F("queue.done_nothing_buy_bank_holds", "done: nothing to buy (the bank holds {owned:N0})", ("owned", owned))); return; }
+            // (what is worn or in a toolbelt counts: an Equip step after this one empties the bank into it)
+            long inBank = (long)shop.Inventory.GetQuantity(give.Item), inUse = InUse(game, give.Item), owned = inBank + inUse, goal = (long)Math.Max(1, Math.Floor(step.Amount));
+            if (owned >= goal)
+            {
+                End(step, StepStatus.Done, inUse > 0
+                    ? Lang.F("queue.done_nothing_buy_have", "done: nothing to buy (you have {owned:N0}: {bank:N0} in the bank, {used:N0} in use)", ("owned", owned), ("bank", inBank), ("used", inUse))
+                    : Lang.F("queue.done_nothing_buy_bank_holds", "done: nothing to buy (the bank holds {owned:N0})", ("owned", owned)));
+                return;
+            }
             want = (goal - owned + give.Each - 1) / give.Each;
         }
         else want = 1;   // an upgrade: the shop sells each one once
         int capped = shop.CapPurchaseQuantity(purchase, (int)Math.Min(int.MaxValue, want));
         if (capped <= 0) { End(step, StepStatus.Done, Lang.T("queue.done_bought_all_already", "done: nothing to buy (bought all of it already)")); return; }
-        long can = AffordableAtShopPrice(shop, purchase, capped);
-        if (can <= 0) { End(step, StepStatus.Skipped, Lang.F("queue.skipped_cannot_pay", "skipped: cannot pay for it ({cost} each)", ("cost", CostText(purchase.Costs, 1)))); return; }
+        // (the listed price first: the shop multiplies price by quantity as an int, so a very large number would wrap
+        // round to almost nothing in its own check and its purchase; it gives no discount in 0.11.9)
+        long can = AffordableAtShopPrice(shop, purchase, (int)Math.Min(capped, Affordable(shop, purchase)));
+        if (can <= 0)
+        {
+            string price = CostText(purchase.Costs, 1);
+            End(step, StepStatus.Skipped, provided is { } one
+                ? Lang.F("queue.skipped_cannot_pay_for", "skipped: cannot pay for it ({cost} for {count:N0} {item})", ("cost", price), ("count", one.Each), ("item", one.Item.DisplayName.GetPluralText((int)Math.Min(int.MaxValue, one.Each))))
+                : Lang.F("queue.skipped_cannot_pay_upgrade", "skipped: cannot pay for it ({cost})", ("cost", price)));
+            return;
+        }
 
         // What it pays is read from the bank and the wallet before and after: the shop's price may differ from the
         // listed one (bonuses), and one sold one at a time is bought once for each.
@@ -178,15 +232,22 @@ public static partial class Queue
         string cost = PaidText(before, Holdings(shop, purchase));
         step.Ran = true; s_ranThisRound = true; s_workedThisRound = true; s_laneRan.Add(LaneOf(step));
         Trace($"{Number(step)}: bought {bought:N0} x {name} for {cost}");
+        if (provided is not { } got) { End(step, StepStatus.Done, Lang.F("queue.done_bought_upgrade", "done: bought {upgrade} for {cost}", ("upgrade", name), ("cost", cost))); return; }
+        // (in items, as the goal counts them: 2 packs of 500 arrows are 1,000 arrows)
+        long items = bought * got.Each, wanted = capped * got.Each;
+        string itemName = got.Item.DisplayName.GetPluralText((int)Math.Min(int.MaxValue, items));
         End(step, StepStatus.Done, bought < capped
-            ? Lang.F("queue.done_bought_short", "done: bought {count:N0} for {cost} (all it could, of {wanted:N0})", ("count", bought), ("cost", cost), ("wanted", capped))
-            : Lang.F("queue.done_bought", "done: bought {count:N0} for {cost}", ("count", bought), ("cost", cost)));
+            ? Lang.F("queue.done_bought_items_short", "done: bought {count:N0} {item} for {cost} (all it could, of {wanted:N0})", ("count", items), ("item", itemName), ("cost", cost), ("wanted", wanted))
+            : Lang.F("queue.done_bought_items", "done: bought {count:N0} {item} for {cost}", ("count", items), ("item", itemName), ("cost", cost)));
     }
 
     static InventoryWalletTransactionResult Purchase(ShopComponent shop, ShopPurchase purchase, int quantity, Step step)
     {
+        // (bought, not made: a "make N more" step in another lane does not count it, as with what Unequip puts back)
+        s_takingBack = true;
         try { return shop.ProcessPurchase(purchase, quantity); }
         catch (Exception e) { Trace($"{Number(step)}: the purchase failed: {e.Message}"); return InventoryWalletTransactionResult.FailedUnknown; }
+        finally { s_takingBack = false; }
     }
 
     /// <summary>What the bank and the wallet hold of each thing a purchase costs: (its name, how many).</summary>

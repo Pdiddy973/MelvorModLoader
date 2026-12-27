@@ -2794,7 +2794,7 @@ public sealed partial class QueueWindow
                 if (_lastKind == Until.ItemLeft) _amountLeft = _amount.Value; else _amountOther = Math.Max(1, _amount.Value);
                 _amount.Value = 0;
             }
-            else if (_wasBuying && !buying) _amount.Value = 0;   // Buy's "until the bank holds 100" is no Sell or Equip "keep"
+            else if (_wasBuying != buying) _amount.Value = 0;   // Buy's "until you have 100" is no Sell or Equip "keep", nor the other way round
             _wasBuying = buying;
             _amount.MaxValue = 100_000_000;
             _amount.TooltipText = selling ? Lang.T("window.how_many_keep_bank_sells", "How many to keep in the bank: 0 sells all of them.")
@@ -3241,12 +3241,17 @@ public sealed partial class QueueWindow
     void ShowBuy()
     {
         var purchase = ChosenPurchase;
-        bool item = purchase != null && Queue.ProvidedItem(purchase) != null;
-        _untilLabel.Text = item ? Lang.T("window.label.buy_until", "until the bank holds") : "";
+        var give = purchase != null ? Queue.ProvidedItem(purchase) : null;
+        bool item = give != null;
+        string inUse = give is { } g ? Queue.InUseKind(g.Item) : "";
+        _untilLabel.Text = !item ? "" : inUse != "" ? Lang.T("window.label.buy_until_have", "until you have") : Lang.T("window.label.buy_until", "until the bank holds");
         _amount.Visible = item;
-        _amount.MinValue = 1;
+        // (the default before the minimum: a minimum of 1 would lift a 0 to 1 first, and 100 never showed)
         if (_amount.Value < 1) _amount.Value = 100;
-        _amount.TooltipText = Lang.T("window.buy_until_tip", "Buys until the bank holds this many: what it holds already counts.");
+        _amount.MinValue = 1;
+        _amount.TooltipText = inUse == Step.BuyCountsWorn ? Lang.T("window.buy_until_worn_tip", "Buys until you have this many: what the bank holds and what is worn both count, so an Equip step after it does not make it buy again.")
+            : inUse == Step.BuyCountsToolbelt ? Lang.T("window.buy_until_toolbelt_tip", "Buys until you have this many: what the bank holds and what is in a toolbelt both count, so an Equip step after it does not make it buy again.")
+            : Lang.T("window.buy_until_tip", "Buys until the bank holds this many: what it holds already counts.");
         _pseudoNote.Text = purchase == null ? ""
             : item ? Lang.T("window.buy_note", "buys it through the game's shop at its price while the game is open; short of money, as many as it can pay for")
             : Lang.F("window.buy_upgrade_note", "buys {upgrade} once, through the game's shop, while the game is open", ("upgrade", purchase.DisplayName.Text));
@@ -3344,7 +3349,7 @@ public sealed partial class QueueWindow
             var give = Queue.ProvidedItem(ware);
             Put(new Step
             {
-                Entity = Step.BuyEntity, TargetId = ware.Id, Extra = "", Name = "Buy: " + picked.Text, Until = Until.Stops, Lane = NewLane,
+                Entity = Step.BuyEntity, TargetId = ware.Id, Extra = give != null ? Queue.InUseKind(give.Value.Item) : "", Name = "Buy: " + picked.Text, Until = Until.Stops, Lane = NewLane,
                 Amount = give != null ? Math.Max(1, _amount.Value) : 1,
                 Subject = give?.Item.Id ?? "", SubjectName = give?.Item.DisplayName.GetPluralText(2) ?? "",
             });
