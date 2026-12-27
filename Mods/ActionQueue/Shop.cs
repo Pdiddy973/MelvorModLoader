@@ -10,8 +10,6 @@ using GamesByMalcs.Melvor2.Data.Recipes;
 using GamesByMalcs.Melvor2.Entities;
 using GamesByMalcs.Melvor2.Entities.Combat;
 using GamesByMalcs.Melvor2.Components.Toolbelt;
-using GamesByMalcs.Melvor2.Components.Equipment;
-using GamesByMalcs.Melvor2.Components.Loadouts;
 using GamesByMalcs.Melvor2.Entities.Shop;
 
 namespace ActionQueue;
@@ -61,52 +59,21 @@ public static partial class Queue
     internal static long InUse(Game game, Item item)
     {
         long n = 0;
-        CombatEntity? combat = game.Entities.TryGetObjectById(CombatId, out GameEntity? e) ? e as CombatEntity : null;
-        LoadoutSlot? current = null;
-        try { current = combat?.Loadouts.CurrentLoadout?.Data; } catch (Exception) { }
         try
         {
-            if (combat != null && item.Capabilities.TryGet<GamesByMalcs.Melvor2.Components.Equipment.EquipmentCapability>(out var equip))
-            {
-                if (combat.Equipment.IsItemEquipped(item)) n += Math.Max(1, combat.Equipment.GetEquippedQuantity(item));
-                // (the loadouts not in use keep their own gear, out of the bank: a fight that switched loadout left it there)
-                if (StoredLoadouts<EquipmentLoadout>(combat.Equipment) is { } sets)
-                    foreach (var (slot, set) in sets)
-                    {
-                        if (slot == current) continue;   // (its stored copy is what is worn now: counted above)
-                        long held = set.Slots.Values.Where(s => s.Equipped?.Item == item).Sum(s => (long)Math.Max(1, s.Quantity));
-                        n += equip.CanEquipQuantity ? held : Math.Min(1, held);   // (a two-handed weapon fills two slots)
-                    }
-            }
+            if (item.Capabilities.TryGet<GamesByMalcs.Melvor2.Components.Equipment.EquipmentCapability>(out _)
+                && game.Entities.TryGetObjectById(CombatId, out GameEntity? e) && e is CombatEntity combat && combat.Equipment.IsItemEquipped(item))
+                n += Math.Max(1, combat.Equipment.GetEquippedQuantity(item));
         }
         catch (Exception) { }
         try
         {
             if (item.Capabilities.TryGet<ToolbeltCapability>(out _))
                 foreach (var belt in Toolbelts(game))
-                {
                     if (belt.Toolbelt.IsItemEquipped(item)) n += Math.Max(0, belt.Toolbelt.GetEquippedQuantity(item));
-                    if (StoredLoadouts<ToolbeltLoadout>(belt.Toolbelt) is { } sets)
-                        foreach (var (slot, set) in sets)
-                            if (slot != current) n += set.Slots.Values.Where(s => s.Equipped?.Item == item).Sum(s => (long)Math.Max(0, s.Quantity));
-                }
         }
         catch (Exception) { }
         return n;
-    }
-
-    /// <summary>
-    /// The loadouts a component keeps (equipment, a toolbelt), by loadout slot: the game keeps them to itself (null: a
-    /// game build without them). Each holds what was on when another loadout was put on, out of the bank.
-    /// </summary>
-    static IReadOnlyDictionary<LoadoutSlot, T>? StoredLoadouts<T>(object component)
-    {
-        try
-        {
-            return component.GetType().GetProperty("Loadouts", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
-                ?.GetValue(component) as IReadOnlyDictionary<LoadoutSlot, T>;
-        }
-        catch (Exception) { return null; }
     }
 
     /// <summary>Whether an item can be worn or go in a toolbelt: then a buy step's number counts those too (its <see cref="Step.Extra"/>).</summary>
