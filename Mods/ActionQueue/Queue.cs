@@ -2922,8 +2922,10 @@ public static partial class Queue
             NowRunning(game, step, action, "took over what was already running");
             return;
         }
-        // (Locked trapless hunting is no material: only an earlier step can still unlock it, not something that makes its bait.)
-        bool locked = Targets.HuntRunOut(action, target, out string lacks) != null && lacks == "";
+        // (Locked trapless hunting, or a locked fishing spot or priority fish, is no material: only an earlier step can still
+        // unlock it, not something that makes its bait.)
+        bool locked = Targets.HuntRunOut(action, target, out string lacks) != null && lacks == ""
+            || step.Entity == Step.FishingId && !Targets.Unlocked(action, target, out _);
         bool earlier = locked ? EarlierAtWork(step) : MoreComing(game, step, action, Targets.HuntAwaited(action, target));
         string problem;
         if (earlier)

@@ -861,7 +861,8 @@ public static class Targets
             {
                 ActiveFishingRecipe recipe = c.Locations.Values.SelectMany(l => l.Recipes).First(r => r.Recipe.Id == target.Id);
                 c.SetCurrentLocation(recipe.ActiveLocation);
-                SetFishing(c, target);   // (after the checks: a step that is not started leaves the Fishing page as it was)
+                // (after the checks: a step that is not started leaves the Fishing page as it was; a choice the game does not take: not started)
+                if (!SetFishing(c, target)) break;
                 c.SelectRecipe(recipe);
                 break;
             }
@@ -1096,24 +1097,29 @@ public static class Targets
         return problem == "";
     }
 
-    /// <summary>Sets the step's own priority fish and bait as the boxes on the Fishing page do; what it left as set stays.</summary>
-    static void SetFishing(FishingActionComponent fishing, Target target)
+    /// <summary>Sets the step's own priority fish and bait as the boxes on the Fishing page do; what it left as set stays.
+    /// False when the game did not take a choice (it ignores one it keeps locked, without a word).</summary>
+    static bool SetFishing(FishingActionComponent fishing, Target target)
     {
-        if (target.Priority is { } fish && Spot(fishing, target.Id) is { } spot)
+        if (target.Priority is { } fish)
+        {
+            if (Spot(fishing, target.Id) is not { } spot) return false;
             spot.SetPriorityProduct(fish == "" ? null : spot.Recipe.RandomProducts.Items.FirstOrDefault(p => p.Item.Id == fish)?.Item);
+            if ((spot.PriorityProduct?.Id ?? "") != fish) return false;
+        }
         if (target.FishBait is { } bait && BaitBox(fishing) is { } box && (bait == "" || FishBaitOf(fishing, target) != null))
             box.SelectBait(FishBaitOf(fishing, target));
+        return FishBaitIsSet(fishing, target);
     }
 
     /// <summary>
     /// A character already fishing at the step's spot, with another priority fish or bait: both can change while it fishes,
-    /// so they are set and it fishes on. (Selecting the spot again would stop it.) False for anything else.
+    /// so they are set and it fishes on. (Selecting the spot again would stop it.) False when the game did not take them, and for anything else.
     /// </summary>
     public static bool SetWhileFishing(ActionComponent action, Target target)
     {
         if (action is not FishingActionComponent f || !IsDoing(action, target) || !Allowed(action, target, out _)) return false;
-        SetFishing(f, target);
-        return true;
+        return SetFishing(f, target);
     }
 
     static Item? BaitOf(ActiveHuntingAnimal animal) => animal.BaitBonuses != null ? animal.Animal.PreferredBait : null;
