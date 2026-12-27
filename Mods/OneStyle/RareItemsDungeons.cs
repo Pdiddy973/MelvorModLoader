@@ -237,7 +237,7 @@ public static partial class RareItems
     {
         var (m, r, r4) = ChestChances();
         return ($"Gear from the {dg.Chest.DisplayName.Singular} can come rare: Magic {Pct(m)} · Rare {Pct(r)} · Rare (4 affixes) {Pct(r4)}, item level {dg.ILvl}",
-                $"{(dg.Boss != null ? dg.Boss.DisplayName.Message : "The final boss")}: {Pct(dg.GearChance)} of its rare drops are this dungeon's gear");
+                $"{(dg.Boss != null ? dg.Boss.DisplayName.Message : "The final boss")}: {(Tuning.OwnDropsOnly ? $"only this dungeon's gear as rare items, {Pct(dg.GearChance)} for each rare drop" : $"{Pct(dg.GearChance)} of its rare drops are this dungeon's gear")}");
     }
 
     static Control NoteBox(DungeonGear dg, bool boss = true)

@@ -310,7 +310,8 @@ public static partial class RareItems
             int tier = RollTier(iLvl, s_rng.NextDouble());
             var (min, max) = a.Range(tier);
             double value = Math.Round(min + a.Step * s_rng.Next(0, (int)Math.Round((max - min) / a.Step) + 1), 1);
-            string affixStyle = a.Id == "Mastery" ? (style != "" ? style : StyleOf(baseItem) is { Length: > 0 } s ? s
+            // a weapon's own style first: a sword dropped to a Ranger (a chest, the monster's own gear) rolled Ranged power
+            string affixStyle = a.Id == "Mastery" ? (SlotOf(baseItem) == "Weapon" && StyleOf(baseItem) is { Length: > 0 } ws ? ws : style != "" ? style : StyleOf(baseItem) is { Length: > 0 } s ? s
                 : new[] { "MelvorBase:Melee", "MelvorBase:Ranged", "MelvorBase:Magic" }[s_rng.Next(3)]) : "";
             chosen.Add(new RolledAffix { Id = a.Id, Tier = tier, Value = value, Style = affixStyle });
             if (a.Prefix) prefixes++; else suffixes++;

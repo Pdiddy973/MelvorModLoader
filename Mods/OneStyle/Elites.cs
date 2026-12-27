@@ -107,6 +107,9 @@ public static partial class Elites
         s_mainThread = Environment.CurrentManagedThreadId;
         s_progress = EliteStore.Load(key);
         s_combat = (CombatEntity)game.Entities.GetObjectById("MelvorBase:Combat");
+        s_combat.Loot.Inventory.StacksChanged += OnBankStacks;
+        s_combat.Loot.Inventory.ItemAdded += OnLootAdded;
+        s_combat.Loot.EnemyLooted += OnLooted;
         s_combat.Enemy.Killed += OnKilled;
         s_combat.Loot.DungeonLooted += OnDungeonLooted;
         s_combat.Enemy.EnemyChanged += OnEnemyChanged;
@@ -125,7 +128,11 @@ public static partial class Elites
         if (s_combat != null)
         {
             Clear();
+            s_combat.Loot.Inventory.StacksChanged -= OnBankStacks;
+            s_combat.Loot.Inventory.ItemAdded -= OnLootAdded;
+            s_combat.Loot.EnemyLooted -= OnLooted;
             s_combat.Enemy.Killed -= OnKilled;
+            RareItems.ClearOwnLoot();
             s_combat.Loot.DungeonLooted -= OnDungeonLooted;
             s_combat.Enemy.EnemyChanged -= OnEnemyChanged;
             s_combat.Enemy.Health.CurrentChanged -= OnEnemyHealth;

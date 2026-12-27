@@ -23,7 +23,30 @@ public static partial class Elites
     /// (already a bonus while it lived), Ember and its trophy. Hooked on Killed, not on the game's loot event, which
     /// dungeons never send.
     /// </summary>
-    static void OnKilled(object? sender, EnemyKilledEventArgs e) => Safe("OnKilled", () => OnKilledSafe(sender, e));
+    static void OnKilled(object? sender, EnemyKilledEventArgs e) => Safe("OnKilled", () =>
+    {
+        try { OnKilledSafe(sender, e); }
+        finally { if (!Offline()) RareItems.ClearOwnLoot(); }
+    });
+
+    /// <summary>The game put a kill's loot into the bank. It says so before the kill itself reaches <see cref="OnKilled"/>
+    /// (its loot listens first): the gear in it is kept for the setting "only from the monster's own drops".</summary>
+    static void OnLooted(object? sender, EnemyLootedEventArgs e) => Safe("OnLooted", () =>
+    {
+        if (!Tuning.OwnDropsOnly || Offline()) return;
+        foreach (ItemQuantity drop in e.Items) RareItems.NoteOwnLoot(drop.Item);
+    });
+
+    static void OnBankStacks(object? sender, GamesByMalcs.Melvor2.DataStructures.CollectionChangedEventArgs<GamesByMalcs.Melvor2.Components.Inventories.IReadonlyItemStack> e)
+    {
+        if (Tuning.OwnDropsOnly && e.Action == GamesByMalcs.Melvor2.DataStructures.CollectionChangedAction.Add && e.NewItems is { Count: > 0 } added && !Offline())
+            RareItems.BankStackMade(added[^1].Item);
+    }
+
+    static void OnLootAdded(object? sender, GamesByMalcs.Melvor2.Components.Inventories.ItemAddedEventArgs e)
+    {
+        if (Tuning.OwnDropsOnly && e.Quantity > 0 && !Offline()) Safe("OnLootAdded", () => RareItems.OwnLootAdded(e.Item, e.Quantity));
+    }
 
     static void OnKilledSafe(object? sender, EnemyKilledEventArgs e)
     {
@@ -71,10 +94,11 @@ public static partial class Elites
         int firstRolls = first ? (unique ? 3 : 1) : 0;
         var items = new Dictionary<Item, int>();
         var money = new Dictionary<Currency, long>();
+        var hits = new List<Item>();
         bool dropsHere = s_combat!.Areas.CurrentArea?.EnemiesDropLoot == true;
         if (hasLoot && dropsHere)
         {
-            for (int i = 0; i < rolls + firstRolls; i++) RollLoot(drops, items, money, gold: i < rolls);
+            for (int i = 0; i < rolls + firstRolls; i++) RollLoot(drops, items, money, gold: i < rolls, hits: hits);
             double goldBoost = trophies >= 10 ? 1.02 : 1.0;
             foreach (Currency c in money.Keys.ToList()) money[c] = (long)Math.Round(money[c] * goldBoost);
         }
@@ -96,7 +120,13 @@ public static partial class Elites
             dungeonNote = $", the dungeon's reward x{1 + rolls + firstRolls}";
         }
         int given = 0;
-        foreach (var (item, n) in items) given += s_combat.Loot.Inventory.AddQuantity(item, n);
+        foreach (var (item, n) in items)
+        {
+            int got = s_combat.Loot.Inventory.AddQuantity(item, n);
+            given += got;
+            // what found no room in the bank is lost, as the game's own drops are, and cannot come rare
+            for (int i = Math.Min(got, hits.Count(h => ReferenceEquals(h, item))); i > 0; i--) RareItems.NoteOwnLoot(item);
+        }
         foreach (var (c, n) in money) s_combat.Loot.Wallet.AddQuantity(c, n);
 
         // Ember: Champion 2 + band, Unique 12 + 4 band; first of a tier +10 / +40; a Unique whose trophy is already
@@ -104,7 +134,7 @@ public static partial class Elites
         double ember = unique ? 12 + 4 * band : 2 + band;
         if (first) ember += unique ? 40 : 10;
         if (unique && hadTrophy) ember += 15;
-        ember *= emberMult * (1 + 0.001 * trophies) * (trophies >= 179 ? 1.25 : 1) * (1 + RareItems.WornCustom(s_game!, "Ember") / 100);
+        ember *= EmberBonus(emberMult);
         long emberGot = (long)Math.Round(ember);
         s_progress.Ember += emberGot;
         LastEmber = emberGot;
@@ -120,6 +150,29 @@ public static partial class Elites
         ApplyTrophyBonus();
     }
 
+    /// <summary>Trophies and "of Embers" on worn rare items.</summary>
+    static double EmberBonus(double gain) =>
+        gain * (1 + 0.001 * s_progress.Trophies) * (s_progress.Trophies >= 179 ? 1.25 : 1) * (1 + RareItems.WornCustom(s_game!, "Ember") / 100);
+
+    /// <summary>Ember for one piece of gear an elite owes and has not, as it is paid now.</summary>
+    public static long MissingGearEmber(int iLvl) => s_game == null ? 0 : (long)Math.Round(RareItems.MissingEmber(iLvl) * EmberBonus(Tuning.EmberGain));
+
+    /// <summary>With "only from the monster's own drops": the elite just killed had no gear for <paramref name="pieces"/>
+    /// rare item(s), and gives Ember for them.</summary>
+    public static void PayMissingGear(int pieces, double ember)
+    {
+        if (s_game == null) return;
+        long got = (long)Math.Round(ember * EmberBonus(Tuning.EmberGain));
+        if (got <= 0) return;
+        s_progress.Ember += got;
+        LastEmber += got;
+        s_dirty = true;
+        string note = $" No gear dropped for {pieces} rare item{(pieces == 1 ? "" : "s")}: {got} more Ember.";
+        LastReward += note;
+        if (s_progress.Recent.Count > 0) s_progress.Recent[0] += note;
+        Log("One Style:" + note);
+    }
+
     /// <summary>An elite final boss's extra rolls, waiting for its dungeon's reward (null: none).</summary>
     static (Dungeon Dungeon, int Rolls)? s_bossRolls;
 
@@ -131,6 +184,12 @@ public static partial class Elites
         (1 + 2 + UniquePowers.ExtraEliteLootRolls, 1 + 5 + (s_progress.Trophies >= 50 ? 1 : 0) + UniquePowers.ExtraEliteLootRolls);
 
     static void OnDungeonLooted(object? sender, DungeonLootedEventArgs e) => Safe("OnDungeonLooted", () =>
+    {
+        try { OnDungeonLootedSafe(e); }
+        finally { if (!Offline()) RareItems.ClearOwnLoot(); }   // a dungeon's reward is not a kill's loot
+    });
+
+    static void OnDungeonLootedSafe(DungeonLootedEventArgs e)
     {
         if (s_bossRolls is not { } pending || s_combat == null) return;
         s_bossRolls = null;
@@ -144,23 +203,28 @@ public static partial class Elites
         LastDungeonBonus = $"{e.Dungeon.DisplayName.Message}: the elite final boss added {pending.Rolls} more of its reward: "
             + string.Join(", ", items.Select(x => $"{x.Value} x {x.Key.DisplayName.Singular}")) + (given < items.Values.Sum() ? " (the loot was full: some did not fit)" : "");
         Log(LastDungeonBonus);
-    });
+    }
 
     /// <summary>One roll of a monster's own loot, as the game rolls it (no doubling); chests and other openables are left out
     /// (<paramref name="openables"/>: kept, for a dungeon's reward, which is a chest).</summary>
-    static void RollLoot(CombatDrops drops, Dictionary<Item, int> items, Dictionary<Currency, long> money, bool gold, bool openables = false)
+    static void RollLoot(CombatDrops drops, Dictionary<Item, int> items, Dictionary<Currency, long> money, bool gold, bool openables = false,
+        List<Item>? hits = null)
     {
         var rng = s_combat!.Loot.RNG;
         // the extra rolls use the player's loot and gold doubling too, as the game's own roll does (denge-2 8)
         int twice = rng.RollChance(s_combat.Loot.Stats.ItemDoublingChance.Total.Value) ? 2 : 1;
         foreach (ItemQuantityRange fixedItem in drops.FixedItems)
             if (openables || !fixedItem.Item.Capabilities.Contains<OpenableCapability>())
+            {
+                hits?.Add(fixedItem.Item);
                 items[fixedItem.Item] = items.GetValueOrDefault(fixedItem.Item) + twice * rng.NextInclusiveInt32(fixedItem.MinQuantity, fixedItem.MaxQuantity);
+            }
         foreach (var table in drops.ItemTables)
         {
             if (!rng.RollChance(table.Chance)) continue;
             var drop = table.Table.RollForItem(rng);
             if (!openables && drop.Item.Capabilities.Contains<OpenableCapability>()) continue;
+            hits?.Add(drop.Item);
             items[drop.Item] = items.GetValueOrDefault(drop.Item) + twice * rng.NextInclusiveInt32(drop.MinQuantity, drop.MaxQuantity);
         }
         if (!gold) return;

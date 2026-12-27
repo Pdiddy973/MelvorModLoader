@@ -59,6 +59,7 @@ public static partial class RareItems
     {
         if (s_game is not { } game) return;
         Enemy? enemy = null;
+        bool fighting = false;   // the fight screen's own tab, not a window opened over it for another monster
         for (Node? n = drops.GetParent(); n != null && enemy == null; n = n.GetParent())
         {
             if (n is ViewEnemyDropsModal modal) { enemy = EnemyOfModal(modal); break; }
@@ -68,7 +69,7 @@ public static partial class RareItems
             // any other window is not a monster's drop list: a dungeon's "View Rewards" sits inside the fight screen too,
             // and a monster's rare drops there filled a window that cannot scroll past the screen (2026-11-25)
             if (n is GamesByMalcs.Melvor2.CustomControls.PanelContainerPopup) break;
-            if (n is GamesByMalcs.Melvor2.Entities.Combat.CombatActiveView) { enemy = Combat(game)?.Enemy.Enemy; break; }
+            if (n is GamesByMalcs.Melvor2.Entities.Combat.CombatActiveView) { enemy = Combat(game)?.Enemy.Enemy; fighting = true; break; }
         }
         VBoxContainer tables = TablesOf(drops);
         Node? have = tables.GetNodeOrNull(DropsName);
@@ -77,7 +78,10 @@ public static partial class RareItems
             if (have != null) { tables.RemoveChild(have); have.QueueFree(); }
             return;
         }
-        string key = enemy.Id + "|" + DropStyle() + "|" + PreviewItemLevel(enemy) + "|" + KeepDrops + "|" + Tuning.Version + "|" + UniquePowers.RareLootMultiplier;
+        // in a dungeon a monster drops nothing: only the fight screen can show one that is being fought there
+        bool inDungeon = Tuning.OwnDropsOnly && fighting && Combat(game)?.Areas.CurrentArea?.Area is GamesByMalcs.Melvor2.Components.CombatAreas.Dungeon;
+        string key = enemy.Id + "|" + inDungeon + "|" + DropStyle() + "|" + PreviewItemLevel(enemy) + "|" + KeepDrops + "|" + Tuning.Version + "|" + UniquePowers.RareLootMultiplier;
+        if (Tuning.OwnDropsOnly) key += $"|{Elites.Enabled}|{Elites.DungeonRewardTimes}|{Elites.MissingGearEmber(PreviewItemLevel(enemy))}";
         if (have != null && !have.IsQueuedForDeletion() && have.GetMeta("enemy", "").AsString() == key) return;
         if (have != null) { tables.RemoveChild(have); have.QueueFree(); }
 
@@ -131,35 +135,62 @@ public static partial class RareItems
         int iLvl = PreviewItemLevel(enemy);
         var (pm, pr) = NormalChances();
         string Pct(double p) => FormattableString.Invariant($"{Math.Min(1, p) * 100:0.##}%");
-        Row("Magic item", Pct(pm), Colors[Rarity.Magic]);
-        Row("Rare item", Pct(pr), Colors[Rarity.Rare]);
-        if (elite)
+        DungeonGear? asBoss = DungeonOfBoss(game, enemy);
+        bool ownOnly = Tuning.OwnDropsOnly;
+        List<(Item Item, double Chance)> ownGear = ownOnly && !inDungeon ? OwnGear(enemy) : new();
+        if (ownOnly && ownGear.Count > 0)
+        {
+            double gear = OwnGearChance(enemy);
+            var (om, or, or4) = OwnChances();
+            Row("Magic item", Pct(gear * om), Colors[Rarity.Magic]);
+            Row("Rare item", Pct(gear * (or + or4)), Colors[Rarity.Rare]);
+            if (elite)
+            {
+                var (champion, unique) = Elites.SpawnChances(enemy, inArea: true);
+                Row($"Champion ({Pct(champion)} of kills)", $"{(OwedPieces(false, Elites.OnSlayerTask(enemy)) is var c1 and > 1 ? $"up to {c1}" : "1 item")}, {Pct(OwnGearChance(enemy, EliteRolls(false)))} of the time", new Color(0.55f, 0.75f, 1f));
+                Row($"Unique ({Pct(unique)} of kills)", $"up to {OwedPieces(true, Elites.OnSlayerTask(enemy))}, {Pct(OwnGearChance(enemy, EliteRolls(true)))} of the time", new Color(1f, 0.6f, 0.3f));
+            }
+            Note($"Your setting: only this monster's own gear comes rare, in place of the normal piece.{(elite ? $" A Champion or Unique with no gear to give pays {Elites.MissingGearEmber(iLvl)} Ember a piece." : "")}");
+        }
+        else if (ownOnly)
+        {
+            string who = inDungeon ? "In a dungeon monsters drop no gear" : "This monster drops no gear of its own";
+            if (asBoss != null)
+                Note($"Your setting: the last boss of {asBoss.Name} drops only that dungeon's chest gear as rare items (item level {asBoss.ILvl}). A normal one {Pct((pm + pr) * asBoss.GearChance)} a kill."
+                     + (elite ? $" A Champion or Unique {Pct(asBoss.GearChance)} for each piece it owes, else {Elites.MissingGearEmber(asBoss.ILvl)} Ember for it." : ""));
+            else Note($"{who}, so no rare items (your setting).{(elite ? $" Its Champion and Unique pay {Elites.MissingGearEmber(iLvl)} Ember a piece instead." : "")}");
+        }
+        else
+        {
+            Row("Magic item", Pct(pm), Colors[Rarity.Magic]);
+            Row("Rare item", Pct(pr), Colors[Rarity.Rare]);
+        }
+        if (elite && !ownOnly)
         {
             var (champion, unique) = Elites.SpawnChances(enemy, inArea: true);
             Row($"Champion ({Pct(champion)} of kills)", "1 item", new Color(0.55f, 0.75f, 1f));
             Row($"Unique ({Pct(unique)} of kills)", "2 items", new Color(1f, 0.6f, 0.3f));
         }
-        Note($"Item level {iLvl}{(iLvl > enemy.CombatLevel ? " (Slayer task +5)" : "")}  ·  level {Math.Clamp((int)Math.Round(iLvl * 0.8), 1, 99)}+ to wear");
-        if (KeepDrops > 0) Note($"Your drop filter: {KeepDropsNames[KeepDrops]}. The other drops are sold at once (One Style window).");
-        DungeonGear? asBoss = DungeonOfBoss(game, enemy);
-        if (asBoss != null)
+        if (!ownOnly || ownGear.Count > 0) Note($"Item level {iLvl}{(iLvl > enemy.CombatLevel ? " (Slayer task +5)" : "")}  ·  level {Math.Clamp((int)Math.Round(iLvl * 0.8), 1, 99)}+ to wear");
+        if (KeepDrops > 0 && (!ownOnly || ownGear.Count > 0 || asBoss != null)) Note($"Your drop filter: {KeepDropsNames[KeepDrops]}. {(ownOnly && ownGear.Count > 0 ? "A drop of another colour stays the normal item" : "The other drops are sold at once")} (One Style window).");
+        if (asBoss != null && (!ownOnly || ownGear.Count > 0))
         {
-            string line = $"As the final boss of {asBoss.Name}: {Pct(asBoss.GearChance)} of its rare drops are that dungeon's gear (item level {asBoss.ILvl})";
+            string line = $"As the final boss of {asBoss.Name}: {Pct(asBoss.GearChance)} of its rare drops are that dungeon's gear (item level {asBoss.ILvl}){(ownOnly ? ", and nothing else (your setting)" : "")}";
             Note(line);
         }
         // the game items a rare drop can be made from, as the game's own rows (icon, tooltip, chance of each)
-        var shares = BaseShares(game, iLvl, DropStyle());
-        if (shares.Count > 0)
+        var shares = ownOnly ? new() : BaseShares(game, iLvl, DropStyle());
+        if (shares.Count > 0 || ownGear.Count > 0 || (ownOnly && asBoss != null))
         {
             var slots = shares.GroupBy(x => SlotOf(x.Item)).ToList();
             // the list is long: closed until asked for, one part per slot. Open, it scrolls inside a box of its own, so it
             // can never make a window taller than the screen (a window that cannot scroll would lose its close button)
             var list = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             list.AddThemeConstantOverride("separation", 2);
-            var scroll = new ScrollContainer { Visible = false, CustomMinimumSize = new Vector2(0, 340),
+            var scroll = new ScrollContainer { Visible = false, CustomMinimumSize = new Vector2(0, ownOnly ? Math.Min(340, 38 + 30 * (ownGear.Count + (asBoss?.Gear.Count ?? 0))) : 340),
                 HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             scroll.AddChild(list);
-            string rest = $"possible items ({shares.Count})";
+            string rest = $"possible items ({(ownOnly ? ownGear.Count + (asBoss?.Gear.Count ?? 0) : shares.Count)})";
             var toggle = new Button { Text = "▸  Show " + rest, Alignment = HorizontalAlignment.Left };
             toggle.AddThemeColorOverride("font_color", new Color(1f, 0.9f, 0.55f));
             toggle.AddThemeColorOverride("font_hover_color", new Color(1f, 1f, 0.8f));
@@ -174,7 +205,7 @@ public static partial class RareItems
             if (asBoss != null)
             {
                 // first: the dungeon's own gear, as its chest weighs it (only as the dungeon's final boss)
-                var dh = new Label { Text = $"{asBoss.Name}'s gear  ·  {Pct(asBoss.GearChance)} of rare drops as its final boss" };
+                var dh = new Label { Text = $"{asBoss.Name}'s gear  ·  {Pct(asBoss.GearChance)} {(ownOnly ? "for each rare drop" : "of rare drops")} as its final boss" };
                 dh.AddThemeFontSizeOverride("font_size", 13);
                 dh.CustomMinimumSize = new Vector2(0, 24);
                 dh.VerticalAlignment = VerticalAlignment.Bottom;
@@ -187,6 +218,27 @@ public static partial class RareItems
                 dpart.SetTable(new ItemDropTableChance(asBoss.GearChance, dtable), null);
                 TitleOf(dpart).Visible = false;
                 text.Add(dh.Text);
+            }
+            if (ownGear.Count > 0)
+            {
+                // its own gear, each with the chance the game drops it (the same number as in the game's lists above)
+                var oh = new Label { Text = "Its own gear that can come rare  ·  how often it drops" };
+                oh.AddThemeFontSizeOverride("font_size", 13);
+                oh.CustomMinimumSize = new Vector2(0, 24);
+                oh.VerticalAlignment = VerticalAlignment.Bottom;
+                oh.AddThemeColorOverride("font_color", new Color(1f, 0.85f, 0.45f));
+                list.AddChild(oh);
+                text.Add(oh.Text);
+                foreach (var (gearItem, chance) in ownGear)
+                {
+                    var one = new WeightedTable<WeightedItemDrop>();
+                    one.AddItem(new WeightedItemDrop(1, gearItem, 1, 1));
+                    var part = TableSceneOf(drops).Instantiate<ItemDropTableChanceContainer>();
+                    list.AddChild(part);
+                    part.SetTable(new ItemDropTableChance(chance, one), null);
+                    TitleOf(part).Visible = false;
+                    text.Add($"  {gearItem.DisplayName.Singular} {Pct(chance)}");
+                }
             }
             foreach (var group in slots)
             {

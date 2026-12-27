@@ -753,10 +753,17 @@ public static partial class RareItems
             int iLvl = Math.Max(1, enemy.CombatLevel + (special ? 5 : 0));
             string style = DropStyle();
             var drops = new List<Rarity>();
+            // only the monster's own gear (a setting, RareItemsOwnDrops.cs): what this kill dropped comes rare in its place
+            bool ownOnly = Tuning.OwnDropsOnly;
+            Queue<Item> own = ownOnly ? TakeOwnLoot(enemy) : new Queue<Item>();
+            DungeonGear? lastBossOf = ownOnly ? FinalBossNow(game) : null;
             double r1 = s_rng.NextDouble();
             Rarity ChampionRoll() { double r = s_rng.NextDouble(); return r < 0.60 ? Rarity.Magic : r < 0.93 ? Rarity.Rare : Rarity.Rare4; }
             switch (tier)
             {
+                case EliteTier.Normal when ownOnly && lastBossOf == null:
+                    if (own.Count > 0 && OwnRarity() is { } ownRarity) drops.Add(ownRarity);
+                    break;
                 case EliteTier.Normal:
                     // 0.25% Magic, 0.25% Rare (0.5.0; 1% and 1% before); Hoarder's Eye, Scrap Hunter and the settings raise both
                     var (pm, pr) = NormalChances();
@@ -772,18 +779,36 @@ public static partial class RareItems
                     break;
             }
             if (tier != EliteTier.Normal && special) drops.Add(ChampionRoll());   // on your slayer task or as a dungeon's last boss: one more
-            if (tier != EliteTier.Normal) for (int i = UniquePowers.ExtraEliteRares(); i > 0; i--) drops.Add(Rarity.Rare);   // Deep Signal, Scrap Hunter
+            if (tier != EliteTier.Normal)
+            {
+                // Deep Signal, Scrap Hunter (whose token waits for a kill with gear left to make rare, in a colour the player keeps)
+                bool token = !ownOnly || Kept(Rarity.Rare) && own.Count > drops.Count + (UniquePowers.Wears("OsUAbyssalBeacon") ? 1 : 0);
+                for (int i = UniquePowers.ExtraEliteRares(token); i > 0; i--) drops.Add(Rarity.Rare);
+            }
             // a dungeon's final boss: its rare drops are that dungeon's gear as often as its chest gives gear (RareItemsDungeons.cs)
             DungeonGear? dungeon = drops.Count > 0 ? FinalBossNow(game) : null;
+            int missing = 0;
+            // the kill's gear is taken rarest first: it gets the best colour (and never one the drop filter leaves normal while a better one waits)
+            if (ownOnly && dungeon == null) drops.Sort((a, b) => b.CompareTo(a));
             foreach (Rarity rarity in drops)
             {
-                Item? own = dungeon != null && s_rng.NextDouble() < dungeon.GearChance ? PickDungeonBase(dungeon, style) : null;
-                Item? pick = own ?? PickBase(game, iLvl, style);
+                if (ownOnly && dungeon == null)
+                {
+                    bool made = false;
+                    while (!made && own.TryDequeue(out Item? dropped)) made = MakeOwnRare(game, dropped, rarity, iLvl, style);
+                    if (!made) missing++;
+                    continue;
+                }
+                Item? chestGear = dungeon != null && s_rng.NextDouble() < dungeon.GearChance
+                    ? PickDungeonBase(dungeon, ownOnly ? "" : style) : null;
+                if (ownOnly && chestGear == null) { missing++; continue; }
+                Item? pick = chestGear ?? PickBase(game, iLvl, style);
                 if (pick == null) continue;
                 // the player's drop filter (One Style window): what it does not keep is sold at once
                 if (!Kept(rarity) && SellUnkept(game, pick, rarity)) continue;
-                Give(game, Roll(game, pick, rarity, own != null ? Math.Max(iLvl, PoolLevelOf(own)) : iLvl, style));
+                Give(game, Roll(game, pick, rarity, chestGear != null ? Math.Max(iLvl, PoolLevelOf(chestGear)) : iLvl, style));
             }
+            if (missing > 0 && tier != EliteTier.Normal) Elites.PayMissingGear(missing, missing * MissingEmber(iLvl));
             if (tier == EliteTier.Unique) Uniques.OnUniqueKilled(game, enemy);
         }
         catch (Exception e) { Log("One Style: a drop failed: " + e.Message); }

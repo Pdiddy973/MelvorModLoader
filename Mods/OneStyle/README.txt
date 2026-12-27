@@ -1,4 +1,4 @@
-One Style 0.6.2  -  a mod for Melvor Idle 2
+One Style 0.7.0  -  a mod for Melvor Idle 2
 ==========================================
 
 Play the whole game with one combat style: melee, ranged or magic. Pick your class once
@@ -187,7 +187,8 @@ Who drops what (as the mod comes; see SETTINGS to change it):
       odds; the rest come as from any monster.
   The dungeon's "View Rewards" window, the chest's list in the bank and the last boss's drop
   list say so.
-  The base item is NOT taken from the monster's own drops: it is any piece of gear of a level
+  As the mod comes, the base item is NOT taken from the monster's own drops (you can change
+  that, see ONLY THE MONSTER'S OWN GEAR below): it is any piece of gear of a level
   from (item level - 20) to (item level + 5), every slot as likely, then every item of that
   slot (with a class chosen, weapons only of your class's style). So a Golbin can drop a rare
   Stone Sword, never a level 50 item. A piece of gear counts as the higher of its own
@@ -204,6 +205,38 @@ Who drops what (as the mod comes; see SETTINGS to change it):
   0.5%, and the drop filter below keeps only what you want. (Cheat Menu's faster respawns mean more kills a minute, so more of everything.)
   The game has no picture yet for a few pieces of gear (Beastslayer armour, Storm Fang...):
   they never come as rare items.
+
+ONLY THE MONSTER'S OWN GEAR (new in 0.7.0, a setting, off as the mod comes)
+  Tick "Rare gear only from the monster's own drops" on the Settings page and no monster
+  drops gear it would not drop without the mod. Gear it drops itself can come Magic or Rare
+  in place of the normal piece, as gear from dungeon chests does:
+    Normal monster       a piece it drops comes Magic 15%, Rare 8%, Rare with 4 affixes 2% of
+                         the time, one piece a kill at most. "Rare items from normal
+                         monsters" on the Settings page multiplies this
+    Champion             1 piece comes rare for sure, if it drops any (it rolls its loot 3
+                         times): Magic 60%, Rare 33%, Rare with 4 affixes 7%
+    Unique               up to 2 pieces (it rolls its loot 6 times): a Rare, then one as from
+                         a Champion. Its own Unique item does not change
+    On your slayer task  one more piece from a Champion or Unique, +5 item level
+  The first kill of a monster's Champion or Unique rolls its loot more often, and so do the
+  powers and trophies that add loot rolls. When an elite drops several pieces, the rarest
+  comes first. From a stack (some monsters drop 15 javelins at once) one piece changes and
+  the rest stays normal.
+  Many monsters drop no gear at all (dragons, bees, golems...). They give no rare items. For
+  every piece a Champion or Unique should give but does not have, you get Ember: 2 to 10 by
+  item level, the price of one reroll. With that you can enchant any gear you like.
+  In a dungeon only the last boss drops rare gear, out of its chest, as often as the chest
+  gives gear. Gear from chests comes rare as before.
+  Weapons of every style count. The drop filter works another way here: a drop in a colour
+  you do not keep stays the normal item and is not sold (only a last boss's is sold, as it
+  has no normal one). A drop that Cheat Menu's loot filter sells is gone and does not come
+  rare. Bulk Sell's "Auto-sell" rules see the rare ones as always. With a full bank a drop
+  that finds no room is lost, as in the game, and cannot come rare.
+  You will find fewer rare items on most monsters: about 3 in 100 kills in the middle, where
+  it is 8 without the setting, but 18 in 100 from a Phantasm Knight, which drops gear on
+  every second kill, and 1 in 2300 kills from an Elder Vampire, whose only gear is a ring it
+  drops once in 1077 kills.
+  Every monster's drop list shows its own pieces and how often each drops.
 
 Item level and tiers: the item level is the monster's combat level (+5, see above). It sets
 the best tier an affix can roll:
@@ -461,6 +494,8 @@ never. Under each slider you see what it gives now.
     A Unique's own item              x0 to x6.7   (x1: 15% a Unique kill; x6.7: every time)
     Ember                            x0 to x10
     Normal spawns after an elite     0 to 3       (as the mod comes: 3)
+    Rare gear only from the          on or off    (as the mod comes: off; see RARE ITEMS)
+      monster's own drops
   The chances are taken before the rising chance after many kills, the trophies and the powers
   of your items, which add to them as always. x0 switches that tier off for good, also after
   many kills. "Back to x1" puts everything back.
@@ -568,6 +603,14 @@ and include it when you ask for help.
 
 CHANGES
 -------
+0.7.0
+- New setting (asked for by yifan4201 on Nexus, thank you!): "Rare gear only from the
+  monster's own drops". On: gear a monster drops itself can come Magic or Rare in place of
+  the normal piece, and no other gear drops. A Champion or Unique with no gear to give pays
+  Ember. Off as the mod comes, so nothing changes until you tick it (see RARE ITEMS)
+- Fixed: "of Mastery" on a weapon now always raises that weapon's own style. A sword out of a
+  dungeon chest could give a ranged class ranged power
+
 0.6.2
 - Fixed: selling all Magic items at once left out the ones whose place the bank keeps as a
   placeholder (made by Pdiddy973 on GitHub, thank you!). Locked items still stay

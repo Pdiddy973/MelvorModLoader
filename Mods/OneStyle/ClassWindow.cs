@@ -330,6 +330,11 @@ public sealed class ClassWindow
         {
             case "ChampionChance": return Places(false);
             case "UniqueChance": return Places(true);
+            case "RareDrops" when Tuning.OwnDropsOnly:
+            {
+                var (m, r, r4) = RareItems.OwnChances();
+                return $"When a normal monster drops its own gear: Magic {Elites.Pct(m)}, Rare {Elites.Pct(r)}, Rare with 4 affixes {Elites.Pct(r4)}.";
+            }
             case "RareDrops":
             {
                 var (m, r) = RareItems.NormalChances();
@@ -366,6 +371,13 @@ public sealed class ClassWindow
         var box = Section();
         var v = new VBoxContainer();
         v.AddThemeConstantOverride("separation", 10);
+        var ownBox = new VBoxContainer();
+        ownBox.AddThemeConstantOverride("separation", 2);
+        var own = new CheckBox { Text = Tuning.OwnDropsName, ButtonPressed = Tuning.OwnDropsOnly, FocusMode = Control.FocusModeEnum.None, Name = "Setting" + Tuning.OwnDropsKey };
+        own.Toggled += on => { Tuning.SetOwnDrops(on); Repaint(); };
+        ownBox.AddChild(own);
+        ownBox.AddChild(Text(Tuning.OwnDropsHelp, Style.Muted, 12));
+        v.AddChild(ownBox);
         foreach (Tuning.Setting s in Tuning.All)
         {
             var one = new VBoxContainer();
@@ -374,11 +386,14 @@ public sealed class ClassWindow
             row.AddThemeConstantOverride("separation", 12);
             Label name = Style.Label(s.Name, Style.Text, 14);
             name.CustomMinimumSize = new Vector2(250, 0);
-            name.TooltipText = s.Help;
+            // the drop slider means something else with the box above ticked
+            string help = s.Key == "RareDrops" && Tuning.OwnDropsOnly
+                ? "How often a normal monster's own gear comes Magic or Rare when it drops. 1 is 25 in 100 (Magic 15, Rare 8, Rare with 4 affixes 2); 4 is every time." : s.Help;
+            name.TooltipText = help;
             name.MouseFilter = Control.MouseFilterEnum.Pass;
             row.AddChild(name);
             var slider = new HSlider { MinValue = 0, MaxValue = s.Max, Step = s.Step, Value = Tuning.Get(s.Key), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, FocusMode = Control.FocusModeEnum.None, TooltipText = s.Help, Name = "Setting" + s.Key };
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, FocusMode = Control.FocusModeEnum.None, TooltipText = help, Name = "Setting" + s.Key };
             row.AddChild(slider);
             Label value = Style.Label(Tuning.Show(s, Tuning.Get(s.Key)), Tuning.Get(s.Key) == s.Default ? Style.Text : Style.Good, 14);
             value.CustomMinimumSize = new Vector2(60, 0);
@@ -455,7 +470,7 @@ public sealed class ClassWindow
         string CU(Elites.Where w) { var (c, u) = Elites.BaseChances(w); return $"{Elites.Pct(c)} / {Elites.Pct(u)}"; }
         rv.AddChild(Bullet($"Chances (Champion / Unique): combat areas {CU(Elites.Where.Area)}, your slayer task {CU(Elites.Where.Slayer)}, "
                            + $"dungeon waves {CU(Elites.Where.Dungeon)}, a dungeon's last boss {CU(Elites.Where.Boss)}"
-                           + (Tuning.AllDefault ? ". " : " (with your settings). ")
+                           + (Tuning.ChancesDefault ? ". " : " (with your settings). ")
                            + (Tuning.UniqueChance > 0
                                ? "After 100 kills of a monster without its Unique the chance climbs until it is certain at 200 (60 and 120 before its first Unique)."
                                : "Uniques are switched off in the settings.")
@@ -525,30 +540,41 @@ public sealed class ClassWindow
         v.AddChild(Bullet("Magic (blue) has 2 affixes, Rare (yellow) 3, one in five 4, Unique (orange) is a fixed item of one monster's Unique. "
                           + "They go straight into your bank with a coloured frame."));
         var (nm, nr) = RareItems.NormalChances();
-        v.AddChild(Bullet($"A normal kill: {Elites.Pct(nm)} Magic and {Elites.Pct(nr)} Rare. A Champion always drops 1 (Magic 60%, Rare 33%, Rare with 4 affixes 7%). "
+        var (om, or, or4) = RareItems.OwnChances();
+        if (Tuning.OwnDropsOnly)
+            v.AddChild(Bullet($"Your setting: only the monster's own gear. When a normal monster drops a piece, it comes Magic {Elites.Pct(om)}, Rare {Elites.Pct(or)} or Rare with "
+                              + $"4 affixes {Elites.Pct(or4)} of the time, instead of the normal one. A Champion makes 1 piece of its gear rare for sure (Magic 60%, Rare 33%, Rare with 4 affixes 7%), "
+                              + "a Unique 2 (1 Rare, 1 with a Champion's chances), the rarest piece first, and their extra loot rolls help to get one. For a piece they do not have, you get Ember. "
+                              + $"A Unique's own item still comes {Elites.Pct(System.Math.Min(1, Uniques.Chance * Tuning.UniqueItemChance))} of the time."));
+        else v.AddChild(Bullet($"A normal kill: {Elites.Pct(nm)} Magic and {Elites.Pct(nr)} Rare. A Champion always drops 1 (Magic 60%, Rare 33%, Rare with 4 affixes 7%). "
                           + $"A Unique drops 2 (1 Rare, 1 with a Champion's chances) and {Elites.Pct(System.Math.Min(1, Uniques.Chance * Tuning.UniqueItemChance))} of the time its own Unique item. "
                           + $"Champions are {Elites.Pct(Elites.BaseChances(Elites.Where.Area).Champion)} of kills in combat areas, so most rare items come from them."));
         v.AddChild(Bullet("The item level is the monster's combat level (+5 on your Slayer task or from a dungeon's last boss, which also gives "
                           + "one more item). It sets the best affix tier: T5 below 15, T4 from 15, T3 from 35, T2 from 60, T1 from 85. "
                           + "Each affix is that best tier 60% of the time and one tier lower 40%. You need about 80% of the item level to wear it."));
-        v.AddChild(Bullet("The gear is any piece near the monster's level, not only its own drops (a Golbin can drop a rare Stone Sword, never "
+        if (Tuning.OwnDropsOnly)
+            v.AddChild(Bullet("A monster that drops no gear never drops a rare item, and in a dungeon only the last boss does. Other gear you can make rare yourself: "
+                              + "Ember enchants any piece in your bank. Weapons of every style count. The Settings page switches this off."));
+        else v.AddChild(Bullet("The gear is any piece near the monster's level, not only its own drops (a Golbin can drop a rare Stone Sword, never "
                           + "a level 50 item); every slot is as likely, weapons only of your class's style. A monster's drop list shows them all "
                           + "(\"Show possible items\"); the percentage there is the share of its rare drops, not a chance per kill."));
         var (chM, chR, chR4) = RareItems.ChestChances();
         v.AddChild(Bullet("Dungeon gear (the Blood and Drowned sets, Starblighted, Black Dragon Boots...) comes rare only from its own dungeon: "
                           + $"gear out of its chest can come rare (Magic {Elites.Pct(chM)}, Rare {Elites.Pct(chR)}, Rare with 4 affixes {Elites.Pct(chR4)}), and its last boss's rare drops are "
-                          + "that dungeon's gear as often as the chest gives gear. A Champion last boss gives the dungeon's reward 3 times, a Unique 6."));
+                          + $"that dungeon's gear as often as the chest gives gear{(Tuning.OwnDropsOnly ? " (and nothing else, with your setting)" : "")}. A Champion last boss gives the dungeon's reward 3 times, a Unique 6."));
         v.AddChild(Bullet("A rare javelin, boomerang or throwing hammer is never used up: it needs no ammo and stays in your hand."));
         v.AddChild(Bullet("Hold Alt over a rare item to see each affix's tier and range. In the bank, Ember enchants gear and rerolls a Magic or Rare item's numbers. "
-                          + "Too many? Choose below which new drops reach your bank: the others are sold at once for their price, even when "
-                          + "the bank is full. Unique items, dungeon chests and Bulk Sell's own \"Auto-sell\" rules are not touched by it."));
+                          + (Tuning.OwnDropsOnly ? "Too many? Choose below which colours you want: a drop of another colour stays the normal item (a last boss's is sold). "
+                              : "Too many? Choose below which new drops reach your bank: the others are sold at once for their price, even when the bank is full. ")
+                          + "Unique items, dungeon chests and Bulk Sell's own \"Auto-sell\" rules are not touched by it."));
         // one line: the label and the choice at their own widths (a wrapping label in a row shrinks to a letter a line)
         var keepRow = new HBoxContainer();
         keepRow.AddThemeConstantOverride("separation", 10);
         keepRow.AddChild(Style.Label("New drops:", Style.Text, 13));
         var keep = new OptionButton { FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(280, 0),
             SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-            TooltipText = "Which new rare drops from monsters go into your bank. The others are sold at once (gold, also with a full bank)." };
+            TooltipText = Tuning.OwnDropsOnly ? "Which colours a monster's own gear can come in. For another colour it stays the normal item."
+                : "Which new rare drops from monsters go into your bank. The others are sold at once (gold, also with a full bank)." };
         foreach (string name in RareItems.KeepDropsNames) keep.AddItem(name);
         keep.Selected = RareItems.KeepDrops;
         keep.ItemSelected += i => { RareItems.KeepDrops = (int)i; Repaint(); };

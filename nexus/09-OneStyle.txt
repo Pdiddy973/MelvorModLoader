@@ -15,7 +15,7 @@ GEREKSINIM (Requirements):
 Melvor Mod Loader 0.3.0 or newer (link the loader's mod page)
 
 YUKLENECEK DOSYALAR (MelvorModLoader_src klasorunden):
-MAIN FILE:  dist\OneStyle-0.6.2.zip   (name: One Style, version 0.6.2; archive 0.6.1)   -  Dev\package.ps1 -Mod OneStyle ile kurulur ve dogrulanir (oyun 0.11.8 icin). Zip'e girecekler: mods\OneStyle\OneStyle.dll, README.txt, data\ (affixes.json, base-levels.json, dungeon-gear.json, elites.json, uniques.json), art\ (champion 179, unique 179, items 58). GIRMEYECEKLER: elites-progress.json, onestyle.json, onestyle-settings.json (oyuncunun kendi ilerlemesi ve ayarlari), OneStyle.dll.old-* dosyalari
+MAIN FILE:  dist\OneStyle-0.7.0.zip   (name: One Style, version 0.7.0; archive 0.6.2)   -  Dev\package.ps1 -Mod OneStyle ile kurulur ve dogrulanir (oyun 0.11.9 icin). Zip'e girecekler: mods\OneStyle\OneStyle.dll, README.txt, data\ (affixes.json, base-levels.json, dungeon-gear.json, elites.json, uniques.json), art\ (champion 179, unique 179, items 58). GIRMEYECEKLER: elites-progress.json, onestyle.json, onestyle-settings.json (oyuncunun kendi ilerlemesi ve ayarlari), OneStyle.dll.old-* dosyalari
 
 YUKLENECEK GORUNTULER (MelvorModLoader_src\Dev\shots\nexus-onestyle; oyun ici olanlar -Window -Only storeshots ile, 20 ve 21 Dev'deki kolaj betigiyle; sira ve Description kutusu):
 00-header.png (HEADER, 1300x372; Dev\OneStyleTools\header.py; Nexus draws the mod name and counters over its lower half, so text stays on top)
@@ -39,6 +39,10 @@ YUKLENECEK GORUNTULER (MelvorModLoader_src\Dev\shots\nexus-onestyle; oyun ici ol
 23-settings.png                   The Settings page: Champion and Unique chance, rare drops, Ember and more, for all characters (Dev\shots\os060-1-ayarlar.png)
 
 DEGISIKLIK LISTESI (Changelogs sekmesi):
+0.7.0
+- New setting (asked for by yifan4201, thank you!): "Rare gear only from the monster's own drops". On: gear a monster drops itself can come Magic or Rare in place of the normal piece, and no other gear drops. A Champion or Unique with no gear to give pays Ember. It is off as the mod comes
+- Fixed: "of Mastery" on a weapon now always raises that weapon's own style. A sword out of a dungeon chest could give a ranged class ranged power
+
 0.6.2
 - Fixed: selling all Magic items at once left out the ones whose place the bank keeps as a placeholder. Locked items still stay (made by Pdiddy973 on GitHub, thank you!)
 - Tested on game 0.11.9 with Melvor Mod Loader 0.3.2
@@ -103,7 +107,7 @@ One Style also adds Champion and Unique monsters, Magic and Rare gear with rando
 [center][url=https://discord.gg/q6aexZZSAf]Discord (updates, support and feedback)[/url]  |  [url=https://falorfrozen-cmd.github.io/MelvorModLoader/]Wiki and guides[/url]  |  [url=https://github.com/falorfrozen-cmd/MelvorModLoader]Source on GitHub[/url]  |  [url=https://www.patreon.com/cw/ModPact]Support on Patreon[/url][/center]
 
 [size=5][b]Start here[/b][/size]
-This is One Style 0.6.2. It was tested on game version 0.11.9 (21 December 2026) with Melvor Mod Loader 0.3.2. Open a character, press the [b]Mods[/b] button in the top bar and pick [b]One Style[/b]. Choose Melee, Ranged or Magic, or leave it on [b]Off[/b] to keep the game's normal combat rules and still get the elites, rare items and extra ring slots. The choice is kept per character, and you can change it at any time for free.
+This is One Style 0.7.0. It was tested on game version 0.11.9 (21 December 2026) with Melvor Mod Loader 0.3.2. Open a character, press the [b]Mods[/b] button in the top bar and pick [b]One Style[/b]. Choose Melee, Ranged or Magic, or leave it on [b]Off[/b] to keep the game's normal combat rules and still get the elites, rare items and extra ring slots. The choice is kept per character, and you can change it at any time for free.
 
 What it does, in short:
 [list]
@@ -111,6 +115,7 @@ What it does, in short:
 [*]179 monsters can spawn as a tougher blue Champion or an orange Unique. Each Unique has its own picture, name and story, two affixes and usually a signature attack. Elites drop extra loot and Ember, and each Unique gives a trophy.
 [*]New in 0.4.0: monsters and dungeon chests drop [color=#73A8FF]Magic[/color] and [color=#FFD94A]Rare[/color] gear with random affixes (48 of them) and 58 [color=#EA8538]Unique[/color] items with special powers. You can reroll an item's numbers with Ember in the bank.
 [*]New in 0.6.0: enchant your own gear with Ember (normal to Magic, Magic to Rare, then a fourth affix), and set how often Champions, Uniques and rare drops come on the new Settings page.
+[*]New in 0.7.0: a setting that makes rare gear only out of what the monster drops itself.
 [*]Every character gets six ring slots: Ring Slot 2 is unlocked and four more sit on the equipment grid.
 [*]Your rare items are kept through game updates. If you delete the mod folder, you get the normal items and the extra rings back.
 [/list]
@@ -166,6 +171,16 @@ Ember makes your own gear better, one step at a time. Select a piece of gear in 
 The [b]Settings[/b] page (One Style window: Class, Elites, Settings) has a slider for the Champion chance (x0 to x5), the Unique chance (x0 to x10), rare items from normal monsters (x0 to x20), rare gear from dungeon chests, a Unique's own item (up to every time), Ember (x0 to x10) and the normal spawns after an elite (0 to 3). Under each slider you see what it gives now, and every drop list in the game shows the new numbers. x0 switches a tier off, also after many kills. The settings count for all your characters and live in [b]onestyle-settings.json[/b] in the mod folder, so you can also edit them in a text editor while the game runs.
 [center]{{IMG 23-settings.png}}[/center]
 
+[size=5][b]Rare gear only from the monster's own drops (new in 0.7.0)[/b][/size]
+As the mod comes, a monster's rare drop can be any gear near its level. If you would rather keep the game's own loot tables, tick this box on the Settings page. A monster then drops only the gear it drops without the mod, and some of it comes Magic or Rare in place of the normal piece.
+[list]
+[*]Normal monsters: a piece of gear they drop is Magic 15%, Rare 8% or Rare with 4 affixes 2% of the time.
+[*]A Champion makes one piece of its gear rare for sure if it drops any, and it rolls its loot 3 times. A Unique does this for up to 2 pieces and rolls 6 times. Its own Unique item stays as it is.
+[*]Dragons, bees, golems and many others drop no gear, so they give no rare items. Their Champions and Uniques give 2 to 10 Ember for each piece instead, and Ember enchants any gear you own.
+[*]In dungeons the last boss gives only its chest's gear. Chests work as before.
+[*]Expect fewer rare items on most monsters (about 3 in 100 kills instead of 8) and more on those that drop a lot of gear, such as the Phantasm Knight. Every monster's drop list shows its own pieces and how often each drops.
+[/list]
+
 [b]Exact rare drop rates, tiers, caps, Ember reroll and offline rules[/b]
 [spoiler]
 [b]Drop chances (online kills only):[/b]
@@ -182,7 +197,7 @@ The [b]Settings[/b] page (One Style window: Class, Elites, Settings) has a slide
 
 [b]Base items, item level and tiers:[/b]
 [list]
-[*]Base item pool: not limited to the monster's own drops. It picks any non-dungeon-only gear with level in [i][item level - 20, item level + 5][/i] (every slot equally likely; weapons match your class's style, or any style on Off). Every item counts as the higher of its level requirement and the level of its easiest source (e.g. Hypnotic Amulet counts as 75). Arrows and bolts, gear without game artwork, collectables, Belra rings and items selling for over 25,000 never roll in the general pool.
+[*]Base item pool: not limited to the monster's own drops. It picks any non-dungeon-only gear with level in [i][item level - 20, item level + 5][/i] (every slot equally likely; weapons match your class's style, or any style on Off). The setting "Rare gear only from the monster's own drops" replaces this pool. Every item counts as the higher of its level requirement and the level of its easiest source (e.g. Hypnotic Amulet counts as 75). Arrows and bolts, gear without game artwork, collectables, Belra rings and items selling for over 25,000 never roll in the general pool.
 [*]Item level to best tier: 1-14 = T5, 15-34 = T4, 35-59 = T3, 60-84 = T2, 85+ = T1. Each affix rolls the best tier 60% of the time and one tier lower 40%. Tier ranges never overlap.
 [*]Affix rules: at most 2 prefixes and 2 suffixes, never the same affix twice, at most one on-hit DoT (Poison / Bleed / Burn) and one on-hit stun (Stun / Freeze) per item.
 [*]Requirements, prices and bank behaviour: rare items require their base item's skills at no less than 80% of item level (capped at 99); rings, amulets and capes use Hitpoints instead of a combat style so every class can wear them. Unique items require their own level. Rare items count for set bonuses, cannot go into the game's item upgrades (Ember enchanting is the way up), are excluded from the item log, show [b]Found in: Combat[/b], and sell for 1.5x (Magic), 2.5x (Rare) or 4x (4-affix Rare) base price (Uniques: 5x base, minimum 500 GP). Automatic placeholders do not leave empty ghosts behind when a rare item is sold. If your bank is full, drops wait and enter as soon as you free space.

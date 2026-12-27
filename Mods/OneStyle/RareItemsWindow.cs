@@ -29,22 +29,46 @@ public static partial class RareItems
              + (inDrops ? "" : " The list is in this monster's drops (the chest button).");
     }
 
+    /// <summary>What a monster gives with "only from the monster's own drops".</summary>
+    static (string Text, Color Color, Texture2D? Icon) OwnDropLine(Enemy enemy, EliteTier tier, string level)
+    {
+        double gear = OwnGearChance(enemy);
+        DungeonGear? boss = gear <= 0 && s_game is { } game ? DungeonOfBoss(game, enemy) : null;
+        string none = boss == null ? "none, it has no gear of its own" : $"only {boss.Name}'s chest gear, as its last boss";
+        string ember = $"{Elites.MissingGearEmber(PreviewItemLevel(enemy))} Ember";
+        Color color = Colors[tier == EliteTier.Champion ? Rarity.Magic : Rarity.Rare];
+        if (tier == EliteTier.Normal)
+        {
+            var (m, r, r4) = OwnChances();
+            return (gear > 0 ? $"Rare drops: its own gear ({Elites.Pct(gear)} of kills) comes Magic {Elites.Pct(m)}, Rare {Elites.Pct(r + r4)} of the time  ·  {level}"
+                             : $"Rare drops: {none}", color, null);
+        }
+        bool unique = tier == EliteTier.Unique;
+        int owed = OwedPieces(unique, boss != null || Elites.OnSlayerTask(enemy));
+        string most = owed > 1 ? $"up to {owed} pieces" : "1 piece";
+        if (boss != null)
+            return ($"Rare drops: {none}. {most}, each {Elites.Pct(boss.GearChance)} of the time, else {Elites.MissingGearEmber(boss.ILvl)} Ember for it", color, null);
+        return (gear > 0 ? $"Rare drops: {most} of its own gear, when it drops any ({Elites.Pct(OwnGearChance(enemy, EliteRolls(unique)))} of these kills). {ember} for {(owed > 1 ? "each piece" : "a piece")} it does not have"
+                         : $"Rare drops: {none}. {(owed > 1 ? $"{owed} times " : "")}{ember} instead", color, null);
+    }
+
     static IEnumerable<(string Text, Color Color, Texture2D? Icon)> DropLines(Enemy enemy, EliteTier tier)
     {
         int iLvl = PreviewItemLevel(enemy);
         int best = BestTier(iLvl);
         string task = iLvl > enemy.CombatLevel ? " (+5: your Slayer task)" : "";
+        if (Tuning.OwnDropsOnly) yield return OwnDropLine(enemy, tier, $"item level {iLvl}{task}, tiers up to T{best}");
         switch (tier)
         {
-            case EliteTier.Normal:
+            case EliteTier.Normal when !Tuning.OwnDropsOnly:
                 var (pm, pr) = NormalChances();
                 yield return (System.FormattableString.Invariant($"Rare drops: Magic {pm * 100:0.##}%, Rare {pr * 100:0.##}% a kill  ·  item level {iLvl}{task}, tiers up to T{best}"), Colors[Rarity.Rare], null);
                 break;
-            case EliteTier.Champion:
+            case EliteTier.Champion when !Tuning.OwnDropsOnly:
                 yield return ("Rare drops: 1 item (Magic 60%, Rare 33%, Rare with 4 affixes 7%)", Colors[Rarity.Magic], null);
                 break;
             case EliteTier.Unique:
-                yield return ("Rare drops: 2 items (1 Rare, 1 as a Champion's)", Colors[Rarity.Rare], null);
+                if (!Tuning.OwnDropsOnly) yield return ("Rare drops: 2 items (1 Rare, 1 as a Champion's)", Colors[Rarity.Rare], null);
                 if (Uniques.ForMonster(enemy.Id) is { } u)
                 {
                     double chance = Uniques.ChanceNow(u);

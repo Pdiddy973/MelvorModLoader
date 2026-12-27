@@ -42,6 +42,22 @@ public static class Tuning
             "How many times a monster comes normal after one of its Champions or Uniques. 0 lets elites come in a row."),
     };
 
+    /// <summary>Rare gear only out of what the monster drops itself (RareItemsOwnDrops.cs). Off as the mod comes.</summary>
+    public static bool OwnDropsOnly { get; private set; }
+
+    public const string OwnDropsKey = "OwnDropsOnly", OwnDropsName = "Rare gear only from the monster's own drops";
+    public const string OwnDropsHelp = "Off: a rare drop is any gear near the monster's level. On: gear the monster drops itself can come Magic or Rare "
+        + "instead of normal, and nothing else does. When a Champion or Unique has no gear to give, you get Ember for it.";
+
+    public static void SetOwnDrops(bool on)
+    {
+        if (OwnDropsOnly == on) return;
+        OwnDropsOnly = on;
+        Version++;
+        s_dirty = true;
+        s_dirtyFor = 0;
+    }
+
     static readonly Dictionary<string, double> s_values = All.ToDictionary(s => s.Key, s => s.Default);
 
     public static double ChampionChance => s_values["ChampionChance"];
@@ -61,10 +77,13 @@ public static class Tuning
     public static string Problem { get; private set; } = "";
 
     /// <summary>True when every value is as the mod comes.</summary>
-    public static bool AllDefault => All.All(s => s_values[s.Key] == s.Default);
+    public static bool AllDefault => !OwnDropsOnly && ChancesDefault;
+
+    /// <summary>True when every number (not the switch) is as the mod comes.</summary>
+    public static bool ChancesDefault => All.All(s => s_values[s.Key] == s.Default);
 
     const string About = "One Style's settings, for all your characters. Each number multiplies the mod's own chance: "
-        + "1 is how the mod comes, 2 twice as often, 0 never. EliteGap is a count (0 to 3). Ranges: ChampionChance 0-5, UniqueChance 0-10, RareDrops 0-20, ChestRareDrops 0-3.4, UniqueItemChance 0-6.7, EmberGain 0-10. The mod reads this file again a few "
+        + "1 is how the mod comes, 2 twice as often, 0 never. EliteGap is a count (0 to 3). Ranges: ChampionChance 0-5, UniqueChance 0-10, RareDrops 0-20, ChestRareDrops 0-3.4, UniqueItemChance 0-6.7, EmberGain 0-10. OwnDropsOnly is true or false: true makes rare gear only out of what the monster drops itself. The mod reads this file again a few "
         + "seconds after you save it, also while the game runs. A value out of its range is set to the nearest one it allows.";
 
     static DateTime s_stamp;
@@ -116,6 +135,7 @@ public static class Tuning
     public static void ResetAll()
     {
         foreach (Setting s in All) Set(s.Key, s.Default);
+        SetOwnDrops(false);
     }
 
     /// <summary>Within the setting's range and on its step; a number that is not a number is the default.</summary>
@@ -164,6 +184,19 @@ public static class Tuning
                 if (clean != Math.Round(v, s.Step >= 1 ? 0 : 2)) notes.Add($"{s.Key} {v.ToString(CultureInfo.InvariantCulture)} is out of its range (0 to {Show(s, s.Max)}): {Show(s, clean)} is used");
                 if (s_values[s.Key] != clean) { s_values[s.Key] = clean; changed = true; }
             }
+            if (doc.RootElement.TryGetProperty(OwnDropsKey, out JsonElement sw))
+            {
+                bool? on = sw.ValueKind switch
+                {
+                    JsonValueKind.True => true,
+                    JsonValueKind.False => false,
+                    JsonValueKind.Number when sw.TryGetDouble(out double n) && n is 0 or 1 => n == 1,
+                    JsonValueKind.String when bool.TryParse(sw.GetString(), out bool b) => b,
+                    _ => null,
+                };
+                if (on == null) notes.Add($"{OwnDropsKey} is not true or false: it stays {(OwnDropsOnly ? "true" : "false")}");
+                else if (on != OwnDropsOnly) { OwnDropsOnly = on.Value; changed = true; }
+            }
             if (changed)
             {
                 Version++;
@@ -189,6 +222,7 @@ public static class Tuning
         {
             var o = new Dictionary<string, object> { ["About"] = About };
             foreach (Setting s in All) o[s.Key] = s.Step >= 1 ? (int)Math.Round(s_values[s.Key]) : s_values[s.Key];
+            o[OwnDropsKey] = OwnDropsOnly;
             string tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(o, new JsonSerializerOptions { WriteIndented = true }));
             File.Move(tmp, FilePath, true);
@@ -205,12 +239,13 @@ public static class Tuning
     public static string Show(Setting s, double v) =>
         s.Step >= 1 ? ((int)Math.Round(v)).ToString(CultureInfo.InvariantCulture) : "x" + v.ToString("0.##", CultureInfo.InvariantCulture);
 
-    public static string Summary() => string.Join(", ", All.Select(s => $"{s.Key} {Show(s, s_values[s.Key])}"));
+    public static string Summary() => string.Join(", ", All.Select(s => $"{s.Key} {Show(s, s_values[s.Key])}")) + (OwnDropsOnly ? $", {OwnDropsKey}" : "");
 
     /// <summary>For tests: every value back to the default, nothing written.</summary>
     public static void ResetForTest()
     {
         foreach (Setting s in All) s_values[s.Key] = s.Default;
+        OwnDropsOnly = false;
         s_dirty = false;
         Problem = "";
         Version++;

@@ -596,11 +596,12 @@ public static partial class UniquePowers
         1 + (BuffOn("Hoarder") ? 0.15 : 0) + (Wears(ScrapwindTreads) ? Kept("Scrap:stacks") / 100 : 0);
 
     /// <summary>Rare items (3 affixes) an elite kill adds: Deep Signal, and a Scrap Hunter token.</summary>
-    public static int ExtraEliteRares()
+    /// <param name="spendToken">false: the token stays for a later kill</param>
+    public static int ExtraEliteRares(bool spendToken = true)
     {
         int n = 0;
         if (Wears(AbyssalBeacon)) n++;
-        if (Wears(ScrapwindTreads) && Kept("Scrap:token") > 0) { Keep("Scrap:token", 0); n++; }
+        if (spendToken && Wears(ScrapwindTreads) && Kept("Scrap:token") > 0) { Keep("Scrap:token", 0); n++; }
         return n;
     }
 }
