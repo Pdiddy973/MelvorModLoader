@@ -37,6 +37,7 @@ YUKLENECEK GORUNTULER (MelvorModLoader_src\Dev\shots\nexus-onestyle; oyun ici ol
 17-bulksell-rare.png              Bulk Sell 0.3.0 filters rare items by rarity, slot, affix and level
 22-enchant.png                    Enchanting with Ember: a normal Mithril Helmet becomes a Magic one, the new affixes marked NEW (Dev\shots\os060-4-buyu-pencere.png)
 23-settings.png                   The Settings page: Champion and Unique chance, rare drops, Ember and more, for all characters (Dev\shots\os060-1-ayarlar.png)
+24-own-drops-setting.png          The Settings page with "Rare gear only from the monster's own drops" ticked (new in 0.7.0) (Dev\shots\own-2-ayar-acik.png)
 
 DEGISIKLIK LISTESI (Changelogs sekmesi):
 0.7.0

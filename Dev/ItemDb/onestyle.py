@@ -96,7 +96,9 @@ def add(db, img_dir):
     suf = [a for a in affixes if a["Kind"] == "S"]
     lines = lambda group: [f"{a['Name']}: {a['Text'].replace('{v}', 'X').replace('{style}', 'your style')} (T1 {tier_top(a['Tiers'])})" for a in group]
     rules = ("Rolled by One Style in two ways. When a monster dies (online kills only): the base is any gear whose level is "
-             "within 20 below to 5 above the item level, not only the monster's own drops. When you open a dungeon chest in the bank: "
+             "within 20 below to 5 above the item level, not only the monster's own drops. The setting \"Rare gear only from the "
+             "monster's own drops\" (One Style 0.7.0, off as the mod comes) changes that: gear the monster drops itself comes Magic "
+             "or Rare in its place, and nothing else. When you open a dungeon chest in the bank: "
              "the chest's own gear piece can come rare. A dungeon's final boss also drops that dungeon's gear rare, as often as its "
              "chest gives gear, and the 40 dungeon-only pieces only come rare from their own dungeon. Item level = the monster's "
              "combat level (+5 on your slayer task or a dungeon's last boss); best tier T5 below 15, T4 from 15, T3 from 35, T2 from 60, T1 "
