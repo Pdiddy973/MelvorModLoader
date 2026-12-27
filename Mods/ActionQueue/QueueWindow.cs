@@ -3185,9 +3185,10 @@ public sealed partial class QueueWindow
     /// <summary>
     /// For the Buy step (0.27.0): what the shop offers, by its own categories and in its own order. As in the shop, only
     /// what it shows now; what the character may not buy yet is dimmed with what it needs (it can still be queued for
-    /// later, the note says the Mastery Guild rank it needs, if any), and what was bought as often as it can be is dimmed
-    /// too. Otherwise the note is the price of one. <paramref name="keep"/>: a purchase the shop does not show now (a step
-    /// being edited) is listed all the same, dimmed, so the step can be saved again.
+    /// later, the note says the Mastery Guild rank it needs, if any), and what was bought as often as it can be (a one-time
+    /// upgrade already bought) is left out. Otherwise the note is the price of one. <paramref name="keep"/>: a purchase the
+    /// shop does not show now, or one bought already (a step being edited), is listed all the same, dimmed, so the step can
+    /// be saved again.
     /// </summary>
     static List<PickEntry<Target>> BuyEntries(Game game, string? keep = null)
     {
@@ -3208,8 +3209,10 @@ public sealed partial class QueueWindow
                 if (hidden && p.Id != keep) continue;
                 string name = p.DisplayName.Text, subgroup = "";
                 try { string sub = p.Subcategory.DisplayName.Text; if (sub != group) subgroup = sub; } catch (Exception) { }
+                bool bought = shop.IsPurchased(p);
+                if (bought && p.Id != keep) continue;   // bought as often as it can be: nothing left to queue
                 var provided = Queue.ProvidedItem(p);
-                bool bought = shop.IsPurchased(p), locked = !p.Requirements.AreMet;
+                bool locked = !p.Requirements.AreMet;
                 string rank = locked ? Queue.RankNeeded(p.Requirements) : "";
                 string hint = hidden ? Lang.T("window.buy.not_shown", "not in the shop yet") : bought ? Lang.T("window.buy.bought_all", "bought")
                     : rank != "" ? rank : Queue.CostText(p.Costs, 1);

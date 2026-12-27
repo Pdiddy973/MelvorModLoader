@@ -275,7 +275,8 @@ BUYING
 ------
 Choose "Buy from the shop" at the end of the skill list and pick what to buy. The list is
 the shop's own, by its categories and in its order, with the price of one next to each.
-What the shop does not show yet is not listed; what you may not buy yet is dimmed (the
+What the shop does not show yet is not listed, nor is what you have bought as often as
+the shop allows (an upgrade you already own); what you may not buy yet is dimmed (the
 tooltip says what it needs, and one that needs a Mastery Guild rank, such as Skilled Chef,
 shows that rank instead of its price) and can still be queued for later.
   - Something that gives an item: pick how many of it the bank should hold. The step buys
