@@ -1,10 +1,10 @@
-Bulk Sell 0.4.0  -  a mod for Melvor Idle 2
+Bulk Sell 0.4.1  -  a mod for Melvor Idle 2
 ===========================================
 
 Quality-of-life buttons for the bank. Not a cheat: everything goes through the game's own
 selling, burying and opening, at the game's own prices.
 
-Tested with game version 0.11.7 (the update of 25 November 2026) and Melvor Mod Loader 0.3.0.
+Tested with game version 0.11.9 (the update of 21 December 2026) and Melvor Mod Loader 0.3.2.
 
 
 REQUIRES
@@ -70,6 +70,8 @@ GOOD TO KNOW
 ------------
 - Every one-click button asks once before it acts (the button text turns into a question).
 - Stacks you have locked in the bank are never sold, buried or opened.
+- An item whose place the bank keeps as a placeholder is sold, buried and opened like any
+  other (since 0.4.1). The empty place stays in the bank. Lock the item to keep it.
 - The junk list is remembered per save in "bulksell.json" next to the mod (under the save's
   id: two characters with the same name do not share it, and renaming a character keeps it; a
   list an older version kept under the character's name is taken over once).

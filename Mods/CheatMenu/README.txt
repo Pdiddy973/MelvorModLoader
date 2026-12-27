@@ -1,4 +1,4 @@
-Cheat Menu 0.9.1  -  a mod for Melvor Idle 2
+Cheat Menu 0.9.2  -  a mod for Melvor Idle 2
 ============================================
 
 One window with more than 60 settings and tools: bank slots, XP, game speed, skill bonuses,

@@ -374,6 +374,9 @@ On the Smithing, Crafting, Fletching, Runecrafting, Beastcrafting, Cooking and H
 [size=5][b]Repeat a few steps[/b][/size]
 Select steps in the list, right-click and choose [b]Loop selected until...[/b]. They become one step that goes round until its goal is reached: this many times, for this many minutes, until the bank holds N of an item, until a level, a currency or a mastery task. The arrow in front of it shows its steps, which you can still edit, move or take out. A round in which nothing could be done ends the loop.
 
+[size=5][b]Fishing: priority fish and bait[/b][/size]
+A fishing step can bring its own priority fish and its own bait. The queue sets them on the Fishing page when the step starts and leaves them alone when you pick "as set". A step with its own bait ends when that bait runs out. The priority fish needs the Skilled Angler rank of the Mastery Guild at that spot, as in the game.
+
 [size=5][b]Herblore: finish the brew[/b][/size]
 One brew fills 10 bottles. With [b]Finish the Herblore brew before the next step[/b] (under Queue options, off by default) a step that reaches its goal halfway fills the rest of the brew first, so nothing of it is lost. That is up to 9 more bottles, and each of them uses its ingredients as usual.
 

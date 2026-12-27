@@ -1,10 +1,10 @@
-One Style 0.6.1  -  a mod for Melvor Idle 2
+One Style 0.6.2  -  a mod for Melvor Idle 2
 ==========================================
 
 Play the whole game with one combat style: melee, ranged or magic. Pick your class once
 and the game stops asking you to train the other two.
 
-Tested with game version 0.11.8 (the update of 2 December 2026) and Melvor Mod Loader 0.3.1.
+Tested with game version 0.11.9 (the update of 21 December 2026) and Melvor Mod Loader 0.3.2.
 
 
 REQUIRES
@@ -568,6 +568,11 @@ and include it when you ask for help.
 
 CHANGES
 -------
+0.6.2
+- Fixed: selling all Magic items at once left out the ones whose place the bank keeps as a
+  placeholder (made by Pdiddy973 on GitHub, thank you!). Locked items still stay
+- Tested with game version 0.11.9 and Melvor Mod Loader 0.3.2
+
 0.6.1
 - Smoother frame rate: the rare item colours in the bank, on your gear and in drop lists
   went through everything on the screen several times a second, which could take longer

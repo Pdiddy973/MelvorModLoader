@@ -15,7 +15,7 @@ GEREKSINIM (Requirements):
 Melvor Mod Loader 0.3.0 or newer (link the loader's mod page)
 
 YUKLENECEK DOSYALAR (MelvorModLoader_src klasorunden):
-MAIN FILE:  dist\OneStyle-0.6.1.zip   (name: One Style, version 0.6.1; archive 0.6.0)   -  Dev\package.ps1 -Mod OneStyle ile kurulur ve dogrulanir (oyun 0.11.8 icin). Zip'e girecekler: mods\OneStyle\OneStyle.dll, README.txt, data\ (affixes.json, base-levels.json, dungeon-gear.json, elites.json, uniques.json), art\ (champion 179, unique 179, items 58). GIRMEYECEKLER: elites-progress.json, onestyle.json, onestyle-settings.json (oyuncunun kendi ilerlemesi ve ayarlari), OneStyle.dll.old-* dosyalari
+MAIN FILE:  dist\OneStyle-0.6.2.zip   (name: One Style, version 0.6.2; archive 0.6.1)   -  Dev\package.ps1 -Mod OneStyle ile kurulur ve dogrulanir (oyun 0.11.8 icin). Zip'e girecekler: mods\OneStyle\OneStyle.dll, README.txt, data\ (affixes.json, base-levels.json, dungeon-gear.json, elites.json, uniques.json), art\ (champion 179, unique 179, items 58). GIRMEYECEKLER: elites-progress.json, onestyle.json, onestyle-settings.json (oyuncunun kendi ilerlemesi ve ayarlari), OneStyle.dll.old-* dosyalari
 
 YUKLENECEK GORUNTULER (MelvorModLoader_src\Dev\shots\nexus-onestyle; oyun ici olanlar -Window -Only storeshots ile, 20 ve 21 Dev'deki kolaj betigiyle; sira ve Description kutusu):
 00-header.png (HEADER, 1300x372; Dev\OneStyleTools\header.py; Nexus draws the mod name and counters over its lower half, so text stays on top)
@@ -39,6 +39,10 @@ YUKLENECEK GORUNTULER (MelvorModLoader_src\Dev\shots\nexus-onestyle; oyun ici ol
 23-settings.png                   The Settings page: Champion and Unique chance, rare drops, Ember and more, for all characters (Dev\shots\os060-1-ayarlar.png)
 
 DEGISIKLIK LISTESI (Changelogs sekmesi):
+0.6.2
+- Fixed: selling all Magic items at once left out the ones whose place the bank keeps as a placeholder. Locked items still stay (made by Pdiddy973 on GitHub, thank you!)
+- Tested on game 0.11.9 with Melvor Mod Loader 0.3.2
+
 0.6.1
 - Fixed: short drops in frame rate. The rare item colours in the bank, on your gear and in drop lists went through everything on the screen several times a second, which could take longer than a frame. The mod now notes the cells and panels as the game makes them and colours only the ones on screen (found thanks to a lag report by Mstersir, thank you!)
 - Smoother elite fights: every hit on a Warded elite and every heal of a Vampiric one redrew the elite's look, and each redraw went through everything on the screen three times. The mod now keeps the monster's picture and name panel from when the combat page opened
@@ -99,7 +103,7 @@ One Style also adds Champion and Unique monsters, Magic and Rare gear with rando
 [center][url=https://discord.gg/q6aexZZSAf]Discord (updates, support and feedback)[/url]  |  [url=https://falorfrozen-cmd.github.io/MelvorModLoader/]Wiki and guides[/url]  |  [url=https://github.com/falorfrozen-cmd/MelvorModLoader]Source on GitHub[/url]  |  [url=https://www.patreon.com/cw/ModPact]Support on Patreon[/url][/center]
 
 [size=5][b]Start here[/b][/size]
-This is One Style 0.6.1. It was tested on game version 0.11.8 (2 December 2026) with Melvor Mod Loader 0.3.1. Open a character, press the [b]Mods[/b] button in the top bar and pick [b]One Style[/b]. Choose Melee, Ranged or Magic, or leave it on [b]Off[/b] to keep the game's normal combat rules and still get the elites, rare items and extra ring slots. The choice is kept per character, and you can change it at any time for free.
+This is One Style 0.6.2. It was tested on game version 0.11.9 (21 December 2026) with Melvor Mod Loader 0.3.2. Open a character, press the [b]Mods[/b] button in the top bar and pick [b]One Style[/b]. Choose Melee, Ranged or Magic, or leave it on [b]Off[/b] to keep the game's normal combat rules and still get the elites, rare items and extra ring slots. The choice is kept per character, and you can change it at any time for free.
 
 What it does, in short:
 [list]

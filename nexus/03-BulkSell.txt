@@ -15,13 +15,17 @@ GEREKSINIM (Requirements):
 Melvor Mod Loader (link the loader's mod page)
 
 YUKLENECEK DOSYALAR (MelvorModLoader_src klasorunden):
-MAIN FILE:  dist\BulkSell-0.4.0.zip   (name: Bulk Sell, version 0.4.0)
-ARSIV:      eski 0.3.0 dosyasini "Archived" yap
+MAIN FILE:  dist\BulkSell-0.4.1.zip   (name: Bulk Sell, version 0.4.1)
+ARSIV:      eski 0.4.0 dosyasini "Archived" yap
 
 YUKLENECEK GORUNTULER (MelvorModLoader_src klasorunden):
 Dev\shots\banka-2-toplu-satis.png (main image), banka-1-dugmeler.png
 
 DEGISIKLIK LISTESI (Changelogs sekmesi):
+0.4.1
+- Fixed: an item whose place the bank keeps as a placeholder was left out of the bulk sell window, the junk list, Bury all, Open all and auto-sell. Now it is treated like any other item. Locked items still stay (made by Pdiddy973 on GitHub, thank you!)
+- Tested on game 0.11.9 with Melvor Mod Loader 0.3.2
+
 0.4.0
 - Auto-sell can sell gear for other combat styles: "Other styles" follows your One Style class (a Melee character sells Ranged and Magic gear), or tick Melee, Ranged or Magic yourself. Rings, amulets and capes never count. Asked for in play: a Melee character no longer has to look at Ranged and Magic Rares
 - Auto-sell can sell Rares with 3 affixes (the ones with 4 stay) and every Magic and Rare item of the gear slots you pick
@@ -72,7 +76,7 @@ Quality of life, not a cheat: everything goes through the game's own functions a
 [center][b][url=https://discord.gg/q6aexZZSAf]Join Discord for updates, support and feedback[/url]  |  [url=https://falorfrozen-cmd.github.io/MelvorModLoader/]Wiki and guides[/url]  |  [url=https://github.com/falorfrozen-cmd/MelvorModLoader]Source on GitHub[/url]  |  [url=https://www.patreon.com/cw/ModPact]Support on Patreon[/url][/b][/center]
 
 [size=5][b]Start here[/b][/size]
-This is Bulk Sell [b]0.4.0[/b], tested on game version [b]0.11.7[/b] (the update of 25 November 2026) with Melvor Mod Loader 0.3.0. Open the bank: the new buttons sit next to the search box. [b]F7[/b] opens the bulk sell window from anywhere.
+This is Bulk Sell [b]0.4.1[/b], tested on game version [b]0.11.9[/b] (the update of 21 December 2026) with Melvor Mod Loader 0.3.2. Open the bank: the new buttons sit next to the search box. [b]F7[/b] opens the bulk sell window from anywhere.
 
 [size=5][b]Bulk sell window[/b][/size]
 [list]
@@ -103,7 +107,7 @@ The game already lets you select several stacks with Ctrl and Shift. This mod ad
 [list=1]
 [*]Install [b]Melvor Mod Loader[/b] first (see Requirements).
 [*]Open the game folder: Steam > right-click Melvor Idle 2 > Manage > Browse local files.
-[*]Extract [b]BulkSell-0.4.0.zip[/b] there. The mod ends up in [b]mods\BulkSell[/b].
+[*]Extract [b]BulkSell-0.4.1.zip[/b] there. The mod ends up in [b]mods\BulkSell[/b].
 [*]Start the game from Steam as usual.
 [/list]
 No installer, no .exe, no script. Nothing is written outside the game folder.
