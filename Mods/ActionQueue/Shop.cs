@@ -61,6 +61,35 @@ public static partial class Queue
         return most;
     }
 
+    /// <summary>
+    /// How many of <paramref name="most"/> the shop would sell now at its own price (bonuses that lower it included): the
+    /// shop's check of a purchase, without making it, by halving. The shop keeps that check to itself (GetPurchaseCosts
+    /// is private); on a game build without it, what the listed price allows.
+    /// </summary>
+    internal static int AffordableAtShopPrice(ShopComponent shop, ShopPurchase purchase, int most)
+    {
+        try
+        {
+            if (s_purchaseCosts is not { } costs) throw new MissingMethodException();
+            // (only "cannot pay" counts against it: any other answer is left to the purchase itself to report)
+            bool Can(int n) => ((InventoryWalletTransaction)costs.Invoke(shop, new object[] { purchase, n })!).Validate() is not (InventoryWalletTransactionResult.CantAffordItems or InventoryWalletTransactionResult.CantAffordCurrencies);
+            if (most <= 0) return 0;
+            if (Can(most)) return most;
+            int low = 0, high = most;   // low can be paid for, high cannot
+            while (high - low > 1)
+            {
+                int mid = low + (high - low) / 2;
+                if (Can(mid)) low = mid; else high = mid;
+            }
+            return low;
+        }
+        catch (Exception) { return (int)Math.Min(most, Affordable(shop, purchase)); }
+    }
+
+    static readonly System.Reflection.MethodInfo? s_purchaseCosts = typeof(ShopComponent).GetMethod("GetPurchaseCosts",
+        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public,
+        null, new[] { typeof(ShopPurchase), typeof(int) }, null) is { } m && m.ReturnType == typeof(InventoryWalletTransaction) ? m : null;
+
     /// <summary>What <paramref name="times"/> of a purchase cost, in words ("4,500 Gold Pieces + 10 Feathers"; "nothing").</summary>
     internal static string CostText(RecipeIngredients costs, long times)
     {
@@ -106,7 +135,7 @@ public static partial class Queue
         else want = 1;   // an upgrade: the shop sells each one once
         int capped = shop.CapPurchaseQuantity(purchase, (int)Math.Min(int.MaxValue, want));
         if (capped <= 0) { End(step, StepStatus.Done, Lang.T("queue.done_bought_all_already", "done: nothing to buy (bought all of it already)")); return; }
-        long can = Affordable(shop, purchase);
+        long can = AffordableAtShopPrice(shop, purchase, capped);
         if (can <= 0) { End(step, StepStatus.Skipped, Lang.F("queue.skipped_cannot_pay", "skipped: cannot pay for it ({cost} each)", ("cost", CostText(purchase.Costs, 1)))); return; }
 
         // What it pays is read from the bank and the wallet before and after: the shop's price may differ from the

@@ -274,10 +274,20 @@ public static class Planner
                 if (step.Run != RunState.Done && byId.TryGetValue(step.TargetId, out Item? sold)) stock[sold] = Math.Min(Now(sold), (long)Math.Max(0, step.Amount));
                 continue;
             }
-            // (0.27.0) a buy step fills the bank up to its number (if the money lasts)
+            // (0.27.0) a buy step fills the bank up to its number (if the money lasts), and the items it pays with go
             if (step.IsBuy)
             {
-                if (step.IsBuyItem && step.Run != RunState.Done && byId.TryGetValue(step.Subject, out Item? bought)) stock[bought] = Math.Max(Now(bought), (long)Math.Ceiling(step.Amount));
+                if (step.Run == RunState.Done || Queue.PurchaseOf(game, step.TargetId) is not { } purchase || Queue.ShopOf(game) is not { } shop
+                    || shop.IsPurchased(purchase)) continue;
+                long times = 1;
+                if (step.IsBuyItem)
+                {
+                    if (Queue.ProvidedItem(purchase) is not { } give || give.Item.Id != step.Subject) continue;
+                    long have = Now(give.Item), holds = (long)Math.Ceiling(step.Amount);
+                                        times = (holds - have + give.Each - 1) / give.Each;
+                    stock[give.Item] = holds;
+                }
+                foreach (var cost in purchase.Costs.Items) stock[cost.Item] = Math.Max(0, Now(cost.Item) - times * cost.Quantity);
                 continue;
             }
             // (A step with a second goal may end before it has made all of it: the plan does not count on it.)

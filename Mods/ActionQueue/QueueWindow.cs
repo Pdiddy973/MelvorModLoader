@@ -2170,7 +2170,7 @@ public sealed partial class QueueWindow
     void FillTargets(string? select, bool suggest = true)
     {
         // the Equip list's notes are longer ("in use, 1,113 in bank", "In the toolbelt now") than a level or a count
-        _target.HintWidth = Equipping || Unequipping || Buying ? 150 : 96;
+        _target.HintWidth = Buying ? 240 : Equipping || Unequipping ? 150 : 96;   // (a price of gold and bars stays readable)
         if (_game != null && Unequipping)
         {
             List<PickEntry<Target>> off = UnequipEntries(_game);
@@ -2736,7 +2736,7 @@ public sealed partial class QueueWindow
     bool ChosenToolStacks => EquipIsToolbelt && _game != null && _target.Selected is { } chosen
         && _game.Data.GetDataRegistryOutput<Item>().GetAllObjects().FirstOrDefault(i => i.Id == chosen.Value.Id) is { } it
         && it.Capabilities.TryGet<ToolbeltCapability>(out var cap) && cap.CanEquipQuantity;
-    bool _wasSelling;
+    bool _wasSelling, _wasBuying;
 
     /// <summary>The goal kinds are list entries whose id is the <see cref="Until"/> number (Astrology has two more).</summary>
     Until Kind => _untilPick.Selected < 0 ? Until.Stops : (Until)_untilPick.GetSelectedId();
@@ -2794,6 +2794,8 @@ public sealed partial class QueueWindow
                 if (_lastKind == Until.ItemLeft) _amountLeft = _amount.Value; else _amountOther = Math.Max(1, _amount.Value);
                 _amount.Value = 0;
             }
+            else if (_wasBuying && !buying) _amount.Value = 0;   // Buy's "until the bank holds 100" is no Sell or Equip "keep"
+            _wasBuying = buying;
             _amount.MaxValue = 100_000_000;
             _amount.TooltipText = selling ? Lang.T("window.how_many_keep_bank_sells", "How many to keep in the bank: 0 sells all of them.")
                 : tool ? Lang.T("window.toolbelt_keep_tip", "How many to keep in the bank: 0 puts all of them in the toolbelt.")
@@ -2825,7 +2827,7 @@ public sealed partial class QueueWindow
         _amount.MaxValue = Queue.MaxStopAmount;
         if (_wasSelling)
         {
-            _wasSelling = false;
+            _wasSelling = _wasBuying = false;
             _amount.MinValue = _lastKind == Until.ItemLeft ? 0 : 1;
             _amount.Value = _lastKind == Until.ItemLeft ? _amountLeft : Math.Max(1, _amountOther);
         }
@@ -3219,7 +3221,8 @@ public sealed partial class QueueWindow
                 var tip = new List<string>();
                 try { if (p.Description != null && p.Description.Text != "") tip.Add(System.Text.RegularExpressions.Regex.Replace(p.Description.Text, @"\[/?[a-z]+(=[^\]]*)?\]", "")); } catch (Exception) { }
                 if (locked) tip.Add(Queue.Needs(p.Requirements) is var needs && needs.Length > 0 ? char.ToUpperInvariant(needs[0]) + needs[1..] + "." : "");
-                if (locked || rank != "") tip.Add(Lang.F("window.buy.price", "Price: {cost}.", ("cost", Queue.CostText(p.Costs, 1))));
+                // always: the note beside the name is cut when the price is long
+                tip.Add(Lang.F("window.buy.price", "Price: {cost}.", ("cost", Queue.CostText(p.Costs, 1))));
                 if (p.DefaultBuyLimit > 0) tip.Add(Lang.F("window.buy.limit", "Bought {bought:N0} of {limit:N0}.", ("bought", shop.GetUpgradesPurchased(p)), ("limit", p.DefaultBuyLimit)));
                 entries.Add(new PickEntry<Target>(p.Id, name, new Target(p.Id, name, provided?.Item.Id ?? ""), group, subgroup,
                     provided?.Item.Icon ?? p.Icon, null, hint, string.Join("\n", tip.Where(t => t != "")), Muted: bought || locked || hidden,
