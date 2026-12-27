@@ -10,6 +10,8 @@ using GamesByMalcs.Melvor2.Data.Recipes;
 using GamesByMalcs.Melvor2.Entities;
 using GamesByMalcs.Melvor2.Entities.Combat;
 using GamesByMalcs.Melvor2.Components.Toolbelt;
+using GamesByMalcs.Melvor2.Components.Equipment;
+using GamesByMalcs.Melvor2.Components.Loadouts;
 using GamesByMalcs.Melvor2.Entities.Shop;
 
 namespace ActionQueue;
@@ -59,21 +61,52 @@ public static partial class Queue
     internal static long InUse(Game game, Item item)
     {
         long n = 0;
+        CombatEntity? combat = game.Entities.TryGetObjectById(CombatId, out GameEntity? e) ? e as CombatEntity : null;
+        LoadoutSlot? current = null;
+        try { current = combat?.Loadouts.CurrentLoadout?.Data; } catch (Exception) { }
         try
         {
-            if (item.Capabilities.TryGet<GamesByMalcs.Melvor2.Components.Equipment.EquipmentCapability>(out _)
-                && game.Entities.TryGetObjectById(CombatId, out GameEntity? e) && e is CombatEntity combat && combat.Equipment.IsItemEquipped(item))
-                n += Math.Max(1, combat.Equipment.GetEquippedQuantity(item));
+            if (combat != null && item.Capabilities.TryGet<GamesByMalcs.Melvor2.Components.Equipment.EquipmentCapability>(out var equip))
+            {
+                if (combat.Equipment.IsItemEquipped(item)) n += Math.Max(1, combat.Equipment.GetEquippedQuantity(item));
+                // (the loadouts not in use keep their own gear, out of the bank: a fight that switched loadout left it there)
+                if (StoredLoadouts<EquipmentLoadout>(combat.Equipment) is { } sets)
+                    foreach (var (slot, set) in sets)
+                    {
+                        if (slot == current) continue;   // (its stored copy is what is worn now: counted above)
+                        long held = set.Slots.Values.Where(s => s.Equipped?.Item == item).Sum(s => (long)Math.Max(1, s.Quantity));
+                        n += equip.CanEquipQuantity ? held : Math.Min(1, held);   // (a two-handed weapon fills two slots)
+                    }
+            }
         }
         catch (Exception) { }
         try
         {
             if (item.Capabilities.TryGet<ToolbeltCapability>(out _))
                 foreach (var belt in Toolbelts(game))
+                {
                     if (belt.Toolbelt.IsItemEquipped(item)) n += Math.Max(0, belt.Toolbelt.GetEquippedQuantity(item));
+                    if (StoredLoadouts<ToolbeltLoadout>(belt.Toolbelt) is { } sets)
+                        foreach (var (slot, set) in sets)
+                            if (slot != current) n += set.Slots.Values.Where(s => s.Equipped?.Item == item).Sum(s => (long)Math.Max(0, s.Quantity));
+                }
         }
         catch (Exception) { }
         return n;
+    }
+
+    /// <summary>
+    /// The loadouts a component keeps (equipment, a toolbelt), by loadout slot: the game keeps them to itself (null: a
+    /// game build without them). Each holds what was on when another loadout was put on, out of the bank.
+    /// </summary>
+    static IReadOnlyDictionary<LoadoutSlot, T>? StoredLoadouts<T>(object component)
+    {
+        try
+        {
+            return component.GetType().GetProperty("Loadouts", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
+                ?.GetValue(component) as IReadOnlyDictionary<LoadoutSlot, T>;
+        }
+        catch (Exception) { return null; }
     }
 
     /// <summary>Whether an item can be worn or go in a toolbelt: then a buy step's number counts those too (its <see cref="Step.Extra"/>).</summary>
@@ -97,6 +130,23 @@ public static partial class Queue
         foreach (CurrencyQuantity q in purchase.Costs.Currencies)
             if (q.Quantity > 0) most = Math.Min(most, (long)shop.Wallet.GetQuantity(q.Currency) / q.Quantity);
         return most;
+    }
+
+    /// <summary>
+    /// The most of a purchase the shop can count in one go: the largest of its prices and of what it gives, times this,
+    /// still fits an int, with room to spare for a price the shop raises (a lower one only makes it smaller).
+    /// </summary>
+    internal static int MostCountable(ShopPurchase purchase)
+    {
+        long largest = 1;
+        try
+        {
+            foreach (ItemQuantity q in purchase.Costs.Items) largest = Math.Max(largest, q.Quantity);
+            foreach (CurrencyQuantity q in purchase.Costs.Currencies) largest = Math.Max(largest, (long)q.Quantity);
+            foreach (ItemQuantity q in purchase.Provides.Items) largest = Math.Max(largest, q.Quantity);
+        }
+        catch (Exception) { }
+        return (int)Math.Max(1, int.MaxValue / 4 / largest);
     }
 
     /// <summary>
@@ -180,9 +230,9 @@ public static partial class Queue
         else want = 1;   // an upgrade: the shop sells each one once
         int capped = shop.CapPurchaseQuantity(purchase, (int)Math.Min(int.MaxValue, want));
         if (capped <= 0) { End(step, StepStatus.Done, Lang.T("queue.done_bought_all_already", "done: nothing to buy (bought all of it already)")); return; }
-        // (the listed price first: the shop multiplies price by quantity as an int, so a very large number would wrap
-        // round to almost nothing in its own check and its purchase; it gives no discount in 0.11.9)
-        long can = AffordableAtShopPrice(shop, purchase, (int)Math.Min(capped, Affordable(shop, purchase)));
+        // (no more than can be counted: the shop multiplies price and what it gives by the quantity as an int, so a very
+        // large number would wrap round to almost nothing in its own check and its purchase)
+        long can = AffordableAtShopPrice(shop, purchase, Math.Min(capped, MostCountable(purchase)));
         if (can <= 0)
         {
             string price = CostText(purchase.Costs, 1);
