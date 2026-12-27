@@ -1,4 +1,4 @@
-Action Queue 0.26.0  -  a mod for Melvor Idle 2
+Action Queue 0.26.1  -  a mod for Melvor Idle 2
 ==============================================
 
 Chains actions: do one thing until a goal is reached, then start the next. For example:
@@ -809,7 +809,8 @@ GOOD TO KNOW
   priority" and "No bait" clear them. The priority list is greyed out until the game allows a
   priority fish at that spot (the Skilled Angler rank of the Mastery Guild); its tooltip says
   what is missing. A step from someone's share code whose priority is still locked for you is
-  skipped. With a bait picked, the step is skipped when the bank has none and ends when it
+  skipped, also while something is making its bait; only an earlier step still at work, which
+  may unlock it, is waited for. With a bait picked, the step is skipped when the bank has none and ends when it
   runs out, unless an earlier step makes more: then it waits for that. The choices are set on
   the Fishing page as the step starts and stay set after it, stay in saved queues and share
   codes (AQ18:...), and show in the step's name. When one of them
@@ -853,6 +854,8 @@ a lane list that matches Multitask. Thank you!
 "Loop until", the fishing priority and bait, the trapless hunts that say why they are locked
 and the sale of items kept as placeholders (0.26.0) were made by Pdiddy973 on GitHub. Finishing
 a Herblore brew was asked for by rmobis on Nexus. Thank you!
+Pdiddy973 also made the fix for fishing steps that waited behind a locked priority fish (0.26.1).
+Thank you!
 
 
 UNINSTALL

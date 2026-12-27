@@ -15,12 +15,15 @@ GEREKSINIM (Requirements):
 Melvor Mod Loader (link the loader's mod page)
 
 YUKLENECEK DOSYALAR (MelvorModLoader_src klasorunden):
-MAIN FILE:  dist\ActionQueue-0.26.0.zip   (name: Action Queue, version 0.26.0)  -  0.25.4 dosyasini Archived yap
+MAIN FILE:  dist\ActionQueue-0.26.1.zip   (name: Action Queue, version 0.26.1)  -  0.26.0 dosyasini Archived yap
 
 YUKLENECEK GORUNTULER (MelvorModLoader_src klasorunden):
 Dev\shots\sira-2-pencere.png (main image), sira-5-yan-yana.png, sira-3-plan.png, sira-4-kayitli.png, sira-1-ekran-seridi.png
 
 DEGISIKLIK LISTESI (Changelogs sekmesi):
+0.26.1
+- Fixed: a fishing step whose priority fish is still locked waited as long as another lane, or something running beside it, was making its bait, and the steps after it waited too. It is now skipped, says what it needs, and the next step starts. The same goes for a fishing spot you have not unlocked. It still waits while an earlier step is at work, since that one may unlock it (made by Pdiddy973 on GitHub, thank you!)
+
 0.26.0
 - New: "Loop until". Select steps in the list, right-click, "Loop selected until...", and they run again and again as one step until your goal is reached: a number of rounds, minutes, items in the bank, a level, a currency or a mastery task (made by Pdiddy973 on GitHub, thank you!)
 - New: a fishing step can have its own priority fish and its own bait. It sets them on the Fishing page when it starts, and ends when its bait runs out (made by Pdiddy973, thank you!)
@@ -272,7 +275,7 @@ Not a cheat: it only presses the buttons you would press, at the moment you woul
 [center][b][url=https://discord.gg/q6aexZZSAf]Join Discord for updates, support and feedback[/url]  |  [url=https://falorfrozen-cmd.github.io/MelvorModLoader/]Wiki and guides[/url]  |  [url=https://github.com/falorfrozen-cmd/MelvorModLoader]Source on GitHub[/url]  |  [url=https://www.patreon.com/cw/ModPact]Support on Patreon[/url][/b][/center]
 
 [size=5][b]Start here[/b][/size]
-This is Action Queue [b]0.26.0[/b], tested on game version [b]0.11.9[/b] (the update of 21 December 2026) with Melvor Mod Loader 0.3.2. Open a character and press [b]F6[/b] (or use the [b]Mods[/b] button in the top bar, where the key can be changed). Drag the window by its title bar to put it where you like; a double-click there centres it again. Its right edge and bottom-right corner make it bigger.
+This is Action Queue [b]0.26.1[/b], tested on game version [b]0.11.9[/b] (the update of 21 December 2026) with Melvor Mod Loader 0.3.2. Open a character and press [b]F6[/b] (or use the [b]Mods[/b] button in the top bar, where the key can be changed). Drag the window by its title bar to put it where you like; a double-click there centres it again. Its right edge and bottom-right corner make it bigger.
 
 [size=5][b]New in 0.25: add at the top[/b][/size]
 Tick [b]Add at the top[/b] (top right, in the row with "Saved queues") and every new step goes first instead of last: the button then reads [b]Add step at the top[/b]. Each one you add goes above the last, so the newest comes first. In lanes it goes to the top of its own lane. A plan from "Plan an item" goes there as one block in its own order, and it counts only what runs now, not the steps it will run before. A running step is never interrupted: the new step starts as soon as there is room. To bring steps that are already in the list up, select them and right-click: [b]Move to top[/b]. Asked for by TiberXtreme: thank you!
@@ -375,7 +378,7 @@ On the Smithing, Crafting, Fletching, Runecrafting, Beastcrafting, Cooking and H
 Select steps in the list, right-click and choose [b]Loop selected until...[/b]. They become one step that goes round until its goal is reached: this many times, for this many minutes, until the bank holds N of an item, until a level, a currency or a mastery task. The arrow in front of it shows its steps, which you can still edit, move or take out. A round in which nothing could be done ends the loop.
 
 [size=5][b]Fishing: priority fish and bait[/b][/size]
-A fishing step can bring its own priority fish and its own bait. The queue sets them on the Fishing page when the step starts and leaves them alone when you pick "as set". A step with its own bait ends when that bait runs out. The priority fish needs the Skilled Angler rank of the Mastery Guild at that spot, as in the game.
+A fishing step can bring its own priority fish and its own bait. The queue sets them on the Fishing page when the step starts and leaves them alone when you pick "as set". A step with its own bait ends when that bait runs out. The priority fish needs the Skilled Angler rank of the Mastery Guild at that spot, as in the game. A step whose priority fish is still locked is skipped and says so.
 
 [size=5][b]Herblore: finish the brew[/b][/size]
 One brew fills 10 bottles. With [b]Finish the Herblore brew before the next step[/b] (under Queue options, off by default) a step that reaches its goal halfway fills the rest of the brew first, so nothing of it is lost. That is up to 9 more bottles, and each of them uses its ingredients as usual.
