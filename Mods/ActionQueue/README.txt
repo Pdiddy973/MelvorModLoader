@@ -92,9 +92,9 @@ columns' widths; a double-click on one puts the normal widths back. All of it is
   and each step you add goes above the last one. In lanes it goes to the top of its lane.
   A running step is not interrupted: the new step starts as soon as there is room (one
   step at a time: when the running one is over). The box is remembered for each character.
-  A step can also sell, equip, take something off, or go on with a saved queue: choose
-  "Sell from the bank", "Equip", "Unequip" or "Go to a saved queue" at the end of the skill
-  list (see SELLING, EQUIP, UNEQUIP and GO TO A SAVED QUEUE).
+  A step can also sell, buy, equip, take something off, or go on with a saved queue: choose
+  "Sell from the bank", "Buy from the shop", "Equip", "Unequip" or "Go to a saved queue" at
+  the end of the skill list (see SELLING, BUYING, EQUIP, UNEQUIP and GO TO A SAVED QUEUE).
   Steps in the list can be grouped into one "Loop until" step (see LOOP UNTIL).
 While the queue runs, one line at the top of the screen shows the current step.
 The list's Time column shows how long a running step has been at it, and how long a finished
@@ -269,6 +269,36 @@ Choose "Sell from the bank" at the end of the skill list, pick the item and how 
   - It sells through the game's own sale, at the game's price. A stack you have locked in
     the bank is never sold. With nothing to sell, the step simply ends.
   - It also sells while the game computes the time you were away.
+
+
+BUYING
+------
+Choose "Buy from the shop" at the end of the skill list and pick what to buy. The list is
+the shop's own, by its categories and in its order, with the price of one next to each.
+What the shop does not show yet is not listed; what you may not buy yet is dimmed (the
+tooltip says what it needs, and one that needs a Mastery Guild rank, such as Skilled Chef,
+shows that rank instead of its price) and can still be queued for later.
+  - Something that gives an item: pick how many of it the bank should hold. The step buys
+    only what is missing, so in a loop or with "start over at the end" it tops the bank up
+    each round.
+  - An upgrade (anything that gives no item; the shop sells each one once): there is no
+    number to fill in, only "only if" if you want one. The step reads "buy the upgrade"
+    and simply buys it.
+  - Bank slots are not in the list: buy those by hand in the shop.
+  - The purchase waits until the steps before it are finished, like a sale, and nothing
+    after it starts before it is done.
+  - It buys through the game's own shop, at the shop's price and within its buy limits.
+    Short of money, it buys as many as you can pay for, and says what it paid. With nothing
+    to pay with, or a requirement not met, the step is skipped and says why: for a Mastery
+    Guild rank, which one ("skipped: needs the Skilled Chef rank of the Cooking Mastery
+    Guild"). The shop's purchases that need a rank (game 0.11.9): Skilled Chef (Cooking:
+    cheese, bread, doughs, bases), Skilled Crafter (Crafting: vials, orbs, lanterns, jars,
+    bowstrings), Veteran Crafter (Crafting: tanning leather and hides), Skilled Fletcher
+    (Fletching: arrows, javelins, boomerangs, bolts) and Skilled Hunter (Hunting: basic traps
+    and nets). Any rank the game adds later is read the same way.
+  - Something the shop sells one at a time is bought once for each one needed.
+  - It only buys while the game is open: a Buy step that comes up while the game computes
+    the time you were away waits for the game.
 
 
 EQUIP
@@ -680,7 +710,8 @@ Press "Saved queues" at the top of the window.
     compared in it, AQ9:...; with a bait for Fishing, AQ10:...; with an Unequip step,
     AQ11:...; with a loadout for each monster, AQ12:...; with a currency as a goal, an "only
     if" or the stop, AQ14:...; with a hunt's own trap or bait, AQ15:...; with a "Loop until"
-    step, AQ17:...; with a fishing step's own priority fish or bait, AQ18:...). Paste it in a
+    step, AQ17:...; with a fishing step's own priority fish or bait, AQ18:...; with a Buy
+    step, AQ19:...). Paste it in a
     chat. A
     version older than 0.10 cannot read an AQ2 code, one older than 0.12 an AQ3 code, one
     older than 0.13 an AQ4 code, one older than 0.15 an AQ5 code, one older than 0.17 an AQ6

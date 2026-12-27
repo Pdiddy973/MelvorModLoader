@@ -274,6 +274,12 @@ public static class Planner
                 if (step.Run != RunState.Done && byId.TryGetValue(step.TargetId, out Item? sold)) stock[sold] = Math.Min(Now(sold), (long)Math.Max(0, step.Amount));
                 continue;
             }
+            // (0.27.0) a buy step fills the bank up to its number (if the money lasts)
+            if (step.IsBuy)
+            {
+                if (step.IsBuyItem && step.Run != RunState.Done && byId.TryGetValue(step.Subject, out Item? bought)) stock[bought] = Math.Max(Now(bought), (long)Math.Ceiling(step.Amount));
+                continue;
+            }
             // (A step with a second goal may end before it has made all of it: the plan does not count on it.)
             if (step.HasOthers || step.Until is not (Until.Item or Until.Made) || !byId.TryGetValue(step.Subject, out Item? item)) continue;
             Maker? maker = makers.TryGetValue(item, out List<Maker>? list) ? list.FirstOrDefault(m => m.Entity.Id == step.Entity && m.Target.Id == step.TargetId) : null;

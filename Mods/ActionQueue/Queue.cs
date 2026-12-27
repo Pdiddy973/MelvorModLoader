@@ -222,6 +222,15 @@ public sealed class Step : IGoal
     /// <summary>A "sell" step is not an action: TargetId is the item, Amount how many to keep in the bank (0: sell all).</summary>
     public const string SellEntity = "ActionQueue:Sell";
     [JsonIgnore] public bool IsSell => Entity == SellEntity;
+    /// <summary>
+    /// A "buy" step (0.27.0): TargetId is a shop purchase. One that gives an item (Subject: that item, SubjectName its
+    /// name) buys until the bank holds Amount of it; any other is an upgrade the shop sells once, and is bought once
+    /// (Amount 1). Bank slots are not offered. Its own entity: an older version skips it as unknown.
+    /// </summary>
+    public const string BuyEntity = "ActionQueue:Buy";
+    [JsonIgnore] public bool IsBuy => Entity == BuyEntity;
+    /// <summary>A buy step for a purchase that gives an item: its Amount is what the bank should hold, not how many to buy.</summary>
+    [JsonIgnore] public bool IsBuyItem => IsBuy && Subject != "";
     /// <summary>An "equip" step: TargetId is an item from the bank (Amount: how many of a stack to keep in the bank), or
     /// <see cref="LoadoutPrefix"/> + a loadout id to switch to that loadout.</summary>
     public const string EquipEntity = "ActionQueue:Equip";
@@ -267,7 +276,7 @@ public sealed class Step : IGoal
     /// <summary>An Unequip step for a toolbelt item (not gear).</summary>
     [JsonIgnore] public bool IsUnequipToolbelt => IsUnequip && Subject == ToolbeltStack;
     /// <summary>A step that is not an action: it takes no place, is over at once, and waits for the steps before it.</summary>
-    [JsonIgnore] public bool IsInstant => IsSell || IsEquip || IsUnequip || IsSwitch || IsLoop;
+    [JsonIgnore] public bool IsInstant => IsSell || IsBuy || IsEquip || IsUnequip || IsSwitch || IsLoop;
 
     /// <summary>What happened to this step in the current run, in words (not saved).</summary>
     public string State = "";
@@ -311,6 +320,8 @@ public sealed class Step : IGoal
         ? Lang.F("goal.with_loadouts", "{goal}, loadout by monster", ("goal", GoalAlone)) : GoalAlone;
 
     [JsonIgnore] string GoalAlone => IsSell ? (Amount <= 0 ? Lang.T("goal.sell_all", "sell all of them") : Lang.F("goal.sell_all_but", "sell all but {amount:N0}", ("amount", Amount)))
+        : IsBuyItem ? Lang.F("goal.buy_until_holds", "until the bank holds {amount:N0}", ("amount", Amount))
+        : IsBuy ? Lang.T("goal.buy_upgrade", "buy the upgrade")
         : IsSwitch ? GoOnText()
         : IsUnequipToolbelt ? Lang.F("goal.unequip_toolbelt", "take it out of the {skill} toolbelt", ("skill", SubjectName != "" ? SubjectName : Extra))
         : IsUnequip ? Lang.T("goal.unequip_gear", "take it off")
@@ -527,8 +538,8 @@ public static partial class Queue
         if (Lang.IsEnglish) return name;
         // a fight step's name starts with the skill ("Combat: Dungeon: Chicken Coop")
         int colon = name.IndexOf(": ", StringComparison.Ordinal);
-        if (colon > 0 && Shown1(name[(colon + 2)..]) is { } rest && !name.StartsWith("Sell: ", StringComparison.Ordinal)
-            && !name.StartsWith("Equip: ", StringComparison.Ordinal) && !name.StartsWith("Unequip: ", StringComparison.Ordinal) && !name.StartsWith("Loadout: ", StringComparison.Ordinal))
+        if (colon > 0 && Shown1(name[(colon + 2)..]) is { } rest && !name.StartsWith("Sell: ", StringComparison.Ordinal) && !name.StartsWith("Buy: ", StringComparison.Ordinal)
+            &&!name.StartsWith("Equip: ", StringComparison.Ordinal) && !name.StartsWith("Unequip: ", StringComparison.Ordinal) && !name.StartsWith("Loadout: ", StringComparison.Ordinal))
             return name[..(colon + 2)] + rest;
         return Shown1(name) ?? name;
     }
@@ -537,6 +548,7 @@ public static partial class Queue
     {
         string? After(string english) => name.StartsWith(english, StringComparison.Ordinal) ? name[english.Length..] : null;
         if (After("Sell: ") is { } sell) return Lang.F("step.name.sell", "Sell: {item}", ("item", sell));
+        if (After("Buy: ") is { } buy) return Lang.F("step.name.buy", "Buy: {purchase}", ("purchase", buy));
         if (After("Equip: ") is { } equip) return Lang.F("step.name.equip", "Equip: {item}", ("item", equip));
         if (After("Unequip: ") is { } unequip) return Lang.F("step.name.unequip", "Unequip: {item}", ("item", unequip));
         if (After("Loadout: ") is { } loadout) return Lang.F("step.name.loadout", "Loadout: {loadout}", ("loadout", loadout));
@@ -1972,6 +1984,7 @@ public static partial class Queue
             if (step.If is { } condition && IfMissing(game, condition)) return false;   // an "only if" for something it does not have (0.19.0)
             if (step.IsLoop) return (step.Inner ?? new List<Step>()).All(inner => Knows(game, inner));
             if (step.IsSell) return ItemOf(game, step.TargetId) != null;
+            if (step.IsBuy) return PurchaseOf(game, step.TargetId) != null;   // (0.27.0)
             if (step.IsSwitch) return true;   // (a name: checked when its turn comes)
             // food for a skill: the food, and a skill of this game that eats; "until the food runs out": a skill that eats
             if (step.IsFood) return ItemOf(game, step.TargetId) is { } food && food.Capabilities.TryGet<FoodCapability>(out _) && FoodSlot(game, step.Extra) != null;
@@ -2813,6 +2826,7 @@ public static partial class Queue
     static void Begin(Game game, Step step)
     {
         if (step.IsSell) { Sell(game, step); return; }
+        if (step.IsBuy) { Buy(game, step); return; }
         if (step.IsEquip) { Equip(game, step); return; }
         if (step.IsUnequip) { Unequip(game, step); return; }
         if (step.IsSwitch || step.IsLoop) { SwitchTo(game, step); return; }

@@ -560,6 +560,13 @@ public static partial class Queue
                 if (step.Amount >= 0) stock[step.TargetId] = Math.Min(Have(step.TargetId), step.Amount);
                 continue;
             }
+            if (step.IsBuy)
+            {
+                // (0.27.0) up to its number in the bank, if the money lasts: counted as bought; what it pays with is not judged
+                if (step.IsBuyItem) stock[step.Subject] = Math.Max(Have(step.Subject), step.Amount);
+                if (PurchaseOf(game, step.TargetId) is { } ware) foreach (var cost in ware.Costs.Items) unsure.Add(cost.Item.Id);
+                continue;
+            }
             if (step.IsEquip || step.IsUnequip) { unsure.Add(step.TargetId); continue; }
             Maker? m = MakerFor(game, step);
             if (m == null) { anything = true; continue; }

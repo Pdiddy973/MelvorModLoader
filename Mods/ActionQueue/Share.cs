@@ -60,6 +60,8 @@ public static class Share
     /// <summary>Codes with a fishing step's own priority fish or bait: an older version refuses them instead of fishing with
     /// whatever the Fishing page has set. (AQ16 is left for another change.)</summary>
     public const string Prefix18 = "AQ18:";
+    /// <summary>Codes with a Buy step (0.27.0): an older version refuses them instead of skipping the purchase it does not know.</summary>
+    public const string Prefix19 = "AQ19:";
 
     static bool UsesNew(Step s) => s.Or != null || s.Until > Until.Spent || s.IsEquip || s.IsSwitch;
     static bool Uses018(Step s) => Techniques.Is(s.Subject) || s.Others.Any(g => Techniques.Is(g.Subject));
@@ -70,6 +72,7 @@ public static class Share
     static bool Uses023(Step s) => s.Loadouts is { Count: > 0 };
     static bool UsesCurrency(Step s) => s.Until == Until.Currency || s.Others.Any(g => g.Until == Until.Currency) || s.If?.Until == Until.Currency;
     static bool UsesHuntSetup(Step s) => s.Entity == Step.HuntingId && (s.Mode != null || s.Bait != null);
+    static bool UsesBuy(Step s) => s.IsBuy;
     static bool UsesFishSetup(Step s) => s.Entity == Step.FishingId && (s.Mode != null || s.FishBait != null);
     static bool Uses015(Step s) => s.Or != null && s.More is { Count: > 0 };
     static bool Uses017(Step s) => s.IsToolbelt || s.Until == Until.ToolRunsOut || s.Others.Any(g => g.Until == Until.ToolRunsOut);
@@ -163,7 +166,8 @@ public static class Share
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(packed);
         using var buffer = new MemoryStream();
         using (var deflate = new DeflateStream(buffer, CompressionLevel.SmallestSize, leaveOpen: true)) deflate.Write(json, 0, json.Length);
-        string head = steps.Any(s => UsesFishSetup(s) || s.Inner?.Any(UsesFishSetup) == true) ? Prefix18 : steps.Any(s => s.IsLoop) ? Prefix17 : Head(steps, stop, stopAtEnd);
+        string head = steps.Any(s => UsesBuy(s) || s.Inner?.Any(UsesBuy) == true) ? Prefix19
+            : steps.Any(s => UsesFishSetup(s) || s.Inner?.Any(UsesFishSetup) == true) ? Prefix18 : steps.Any(s => s.IsLoop) ? Prefix17 : Head(steps, stop, stopAtEnd);
         return head + Convert.ToBase64String(buffer.ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
@@ -194,14 +198,14 @@ public static class Share
         code = new string((code ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray());
         if (code.Length == 0) { problem = Lang.T("share.there_no_code_read_paste", "There is no code to read. Paste one into the box first."); return false; }
         if (code.Length > MaxCodeLength) { problem = Lang.T("share.text_too_long_share_code", "That text is too long to be a share code."); return false; }
-        string prefix = new[] { Prefix18, Prefix17, Prefix15, Prefix14, Prefix12, Prefix11, Prefix10, Prefix9, Prefix8, Prefix7, Prefix6, Prefix5, Prefix4, Prefix3, Prefix2 }.FirstOrDefault(p => code.StartsWith(p, StringComparison.Ordinal)) ?? Prefix;
+        string prefix = new[] { Prefix19, Prefix18, Prefix17, Prefix15, Prefix14, Prefix12, Prefix11, Prefix10, Prefix9, Prefix8, Prefix7, Prefix6, Prefix5, Prefix4, Prefix3, Prefix2 }.FirstOrDefault(p => code.StartsWith(p, StringComparison.Ordinal)) ?? Prefix;
         if (!code.StartsWith(prefix, StringComparison.Ordinal))
         {
-            // "AQ19:..." and later (and AQ16): made by a newer Action Queue than this one.
+            // "AQ20:..." and later (and AQ16): made by a newer Action Queue than this one.
             int colon = code.IndexOf(':');
             problem = colon > 2 && colon <= 6 && code.StartsWith("AQ", StringComparison.Ordinal) && code[2..colon].All(char.IsDigit)
                 ? Lang.T("share.code_was_made_by_newer", "That code was made by a newer version of Action Queue. Update the mod to read it.")
-                : Lang.T("share.not_a_share_code", "That is not an Action Queue share code (it must start with AQ1: to AQ18:).");
+                : Lang.T("share.not_a_share_code", "That is not an Action Queue share code (it must start with AQ1: to AQ19:).");
             return false;
         }
 
@@ -265,7 +269,7 @@ public static class Share
         if (s == null || string.IsNullOrWhiteSpace(s.E) || string.IsNullOrWhiteSpace(s.T) || !Sensible(s.U, s.A)
             || s.L < 0 || s.L > Queue.MaxLanes || s.O != null && (!Sensible(s.O.U, s.O.A) || s.O.U == (int)Until.Stops)
             || s.P != null && (s.O == null || s.P.Count > Step.MostGoals - 2 || s.P.Any(g => g == null || !Sensible(g.U, g.A) || g.U == (int)Until.Stops))
-            || (s.O != null || s.P != null) && s.E is Step.SellEntity or Step.EquipEntity or Step.UnequipEntity or Step.SwitchEntity
+            || (s.O != null || s.P != null) && s.E is Step.SellEntity or Step.BuyEntity or Step.EquipEntity or Step.UnequipEntity or Step.SwitchEntity
             || s.C != null && IfOf(s.C) == null
             || s.B != null && s.E != Step.HuntingId   // (hunt steps only)
             || s.F != null && s.E != Step.FishingId   // (fishing steps only)
