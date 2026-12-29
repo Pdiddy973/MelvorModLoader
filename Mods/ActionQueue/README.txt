@@ -75,14 +75,16 @@ columns' widths; a double-click on one puts the normal widths back. All of it is
      counting through pauses, "start over" and closing the game.
   2c. Tick "only if" to take the step only when something holds as its turn comes: a skill
      is at least (or below) a level, the bank holds at least (or fewer than) a number of an
-     item, the bank holds fewer of one item than of another, or the wallet holds at least an
-     amount of a currency (see ONLY IF).
-  2d. For a recipe that makes something to put on (arrows, bolts, javelins), to put in a
-     toolbelt (potions, oven mitts) or fishing bait, a box "then equip it" (or "then put it in
-     the Mining toolbelt", or "then use it as Fishing bait") shows under the form. Ticked, Add
+     item, the bank holds fewer of one item than of another, the wallet holds at least an
+     amount of a currency, or a toolbelt holds at least (or fewer than) a number of a potion
+     (see ONLY IF).
+  2d. For a recipe that makes something to put on (arrows, bolts, javelins) or fishing bait, a
+     box "then equip it" (or "then use it as Fishing bait") shows under the form. Ticked, Add
      step also adds an Equip step for it right after. That step puts on all of them the bank
      holds, or makes the bait the one Fishing uses; gear waits for the game to be open, the
-     toolbelt and the bait do not (see EQUIP and BAIT).
+     bait does not (see EQUIP and BAIT). For a recipe that makes something for a toolbelt
+     (potions, oven mitts) the box reads "put them in the Farming toolbelt as they are made":
+     that is a setting of the step itself, with no Equip step (see TOOLBELT).
   2e. For a slayer step or a dungeon, tick "switch loadout for each monster" to give melee,
      ranged and magic monsters a loadout each, and a few single monsters one of their own
      (see LOADOUT BY MONSTER).
@@ -424,12 +426,33 @@ never puts more in from the bank by itself. What the queue does with it:
   - "a toolbelt item runs out" as a goal (or as an "or" goal): pick the item; the ones in the
     skill's toolbelt now come first. The step ends when none of it is left in the toolbelt.
     With none in it when the step comes up, the step ends at once and says so.
+  - "the toolbelt holds this many of an item" and "the toolbelt holds fewer than this many" are
+    goals of a "Loop until" step (see LOOP UNTIL) and kinds of "only if" (see ONLY IF), for any
+    skill's toolbelt items: potions, oven mitts, utilities, tools. A tool or other item that is
+    not used up counts 0 or 1 ("only if the toolbelt holds fewer than 1" = it is not in). They count only what is in
+    the toolbelt, not the bank, so they are not offered as a plain step's goal: what a step
+    makes goes to the bank first. To top a slot up to 50: a loop of "Herblore: Farming potion
+    10 times" with "put them in the Farming toolbelt as they are made" ticked, "again until the
+    toolbelt holds 50 Farming Potions". Already 50 when its turn comes: the
+    loop does not run. A slot you have not unlocked yet (or a potion whose requirement you do
+    not meet) skips the loop and says so, instead of making potions that cannot go in.
   - With a combat loadout, switch the loadout first and put the potion in after it. A loadout
     brings its own toolbelt, so a potion put in before the switch stays with the old loadout.
 Example (start over at the end ON): Equip: Rabbit Oven Mitts -> Cooking: Shrimp until no
 Rabbit Oven Mitts is left in the toolbelt -> again. Each round puts in what the bank has, so
 the mitts are always in use. Once the bank has none left, a round has nothing to do and the
 queue ends. Tick "or" and add "a toolbelt item runs out" for a potion to watch both.
+  - "put them in the [skill] toolbelt as they are made": a box under the form for a recipe that
+    makes something for a toolbelt (a Herblore potion, oven mitts). Ticked, the step itself puts
+    what the bank holds of it into its toolbelt slot each time it is looked at while it runs,
+    and once more as it ends, also while the game is closed; no Equip step is needed. The list
+    shows it as "..., into the toolbelt as made"; Edit shows the box ticked. "The bank holds
+    this many" of that item counts the ones in the toolbelt too, as the step's goal, a loop's
+    goal, an "only if" and the queue's stop, so they still end. While the slot is locked (or
+    the item's requirement is not met, such as a level for Agility or Hunting gear) the step
+    is skipped and says so; the box then says so in red when you tick it. Untick it to make
+    them for the bank. Any of it the bank already held goes in too. A tool goes in once, and
+    another tool in that slot goes back to the bank, as with the game's own equip.
 To take a potion or a tool out again, use an Unequip step (see UNEQUIP).
 
 
@@ -467,7 +490,8 @@ of their own:
   - Goals: "until it stops by itself" runs the block until a round has nothing left to do
     (none of its steps could do any real work); "this many times" (1 runs it once), "for this many
     minutes", "until I own N", "until only N are left", "until a skill reaches a level",
-    "until I have this much currency" or "until a mastery task is complete" run it again until
+    "until I have this much currency", "until a mastery task is complete" or "until the toolbelt
+    holds this many of an item" (see TOOLBELT) run it again until
     one of them is reached. "Or" goals and "only if" work as on any step.
   - The goal is looked at as each round starts (the block always finishes a round). Tick
     "check after each step" to look at it each time one of the loop's steps is over too: once
@@ -548,11 +572,20 @@ ONLY IF
 turn comes and it does not hold, the step is not taken this round and the queue goes on with
 the next one. For example, in one loop that makes every kind of bar: mine coal only if Mining
 is level 85+, so no coal is mined for Dragonite Bars before you can mine the ore.
-  - Seven kinds: "a skill is at least level" and "a skill is below level" (every skill, and
+  - Nine kinds: "a skill is at least level" and "a skill is below level" (every skill, and
     Agility's techniques); "the bank holds at least" and "the bank holds fewer than" a number
     of an item; two that compare two items in the bank: "the bank holds fewer [item] than
-    [item]" and "the bank holds at least as many [item] as [item]"; and "the wallet holds at
-    least" an amount of a currency (see CURRENCY).
+    [item]" and "the bank holds at least as many [item] as [item]"; "the wallet holds at
+    least" an amount of a currency (see CURRENCY); and "the toolbelt holds at least" and "the
+    toolbelt holds fewer than" a number of any toolbelt item (a potion, oven mitts, a tool).
+  - The two about the toolbelt count what is in the skill's toolbelt slot, not what the bank
+    holds (for a fight: the toolbelt of the loadout in use). To keep a potion topped up: make
+    50 Farming potions only if the toolbelt holds fewer than 20 of them, with "put them in the
+    Farming toolbelt as they are made" ticked. With "Repeat the queue" on, put this step in a
+    lane of its own next to a lane that keeps going: it starts again each time the toolbelt
+    runs low. In a queue where nothing else is left to do, a full toolbelt ends the queue.
+    While the slot is locked (or the potion's requirement is not met), the step is not taken,
+    and says so: the potions could not go in, and it would only make more of them each round.
   - The two that compare two items make a pair that takes turns, round after round: make 1,000
     Air Runes only if the bank holds fewer Air Runes than Earth Runes, and 1,000 Earth Runes
     only if it holds at least as many Air Runes as Earth Runes. On a tie the second step is
@@ -576,7 +609,7 @@ is level 85+, so no coal is mined for Dragonite Bars before you can mine the ore
     kinds are simply looked at when the step's turn comes.
   - A round in which nothing at all could be taken still ends the queue, as before.
   - It is kept in saved queues and share codes (AQ8:..., or AQ9:... with the kinds 0.20.0 added,
-    or AQ14:... with a currency).
+    AQ14:... with a currency, or AQ20:... with the toolbelt).
 
 
 CURRENCY
@@ -716,8 +749,8 @@ Press "Saved queues" at the top of the window.
     AQ11:...; with a loadout for each monster, AQ12:...; with a currency as a goal, an "only
     if" or the stop, AQ14:...; with a hunt's own trap or bait, AQ15:...; with a "Loop until"
     step, AQ17:...; with a fishing step's own priority fish or bait, AQ18:...; with a Buy
-    step, AQ19:...). Paste it in a
-    chat. A
+    step, AQ19:...; with a loop's goal or an "only if" about how many the toolbelt holds, or a
+    step that puts what it makes in the toolbelt, AQ20:...). Paste it in a chat. A
     version older than 0.10 cannot read an AQ2 code, one older than 0.12 an AQ3 code, one
     older than 0.13 an AQ4 code, one older than 0.15 an AQ5 code, one older than 0.17 an AQ6
     code, one older than 0.18 an AQ7 code, one older than 0.19 an AQ8 code, one older than

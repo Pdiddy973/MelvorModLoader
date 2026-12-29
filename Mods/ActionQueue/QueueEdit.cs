@@ -536,9 +536,11 @@ public static partial class Queue
         IEnumerable<string> UsedBy(Step s, Maker m) => s.Entity is HuntingId or FishingId && Targets.Find(game, s.Entity) is { } hunt
             ? Targets.Ingredients(hunt, s.Target) : m.Costs.Select(c => c.Item.Id);
         double Have(string id) => stock.TryGetValue(id, out double n) ? n : ItemOf(game, id) is { } item ? Bank(game)?.Inventory.GetQuantity(item) ?? 0 : 0;
-        // An "only if" by its turn: as far as the forecast knows (a level or the wallet as it is now); unknown when it reads an item not judged.
+        // An "only if" by its turn: as far as the forecast knows (a level, the wallet or the toolbelt as it is now); unknown when it reads an item not judged.
         bool? WouldHold(Goal c)
         {
+            // (a step before it puts that item in or takes it out, or switches to a loadout with a toolbelt of its own)
+            if (IfIsTool(c.Until) && (unsure.Contains(c.Subject) || unsure.Any(id => id.StartsWith(Step.LoadoutPrefix, StringComparison.Ordinal)))) return null;
             if (IfReadsNow(c.Until)) return IfHolds(game, c);
             if (unsure.Contains(c.Subject) || IfIsRelative(c.Until) && unsure.Contains(c.Than ?? "")) return null;
             return Holds(c.Until, Have(c.Subject), IfIsRelative(c.Until) ? Have(c.Than ?? "") : c.Amount);

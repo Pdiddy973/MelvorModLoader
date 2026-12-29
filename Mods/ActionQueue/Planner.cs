@@ -311,7 +311,7 @@ public static class Planner
 
     /// <summary>
     /// Whether a step's "only if" would hold by the forecast: items read from the forecast stock (an item it does not
-    /// follow, as the bank holds it now), a level or the wallet as it is now. Something this game lacks never holds.
+    /// follow, as the bank holds it now), a level, the wallet or the toolbelt as it is now. Something this game lacks never holds.
     /// </summary>
     static bool WouldBeTaken(Game game, Goal condition, Dictionary<string, Item> byId, Func<Item, long> now)
     {
