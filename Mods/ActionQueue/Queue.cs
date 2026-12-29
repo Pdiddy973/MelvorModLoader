@@ -2963,6 +2963,18 @@ public static partial class Queue
             });
             return;
         }
+        // Its toolbelt already holds what its loop or its "only if" asks for (see BeltFull): it ends before a new brew is paid
+        // for, also when it carries on after a pause (Watch would stop that brew at once and throw it away).
+        if (BeltFull(game, step) != null)
+        {
+            if (FinishBrew && action is HerbloreActionComponent { CreatingRecipe: { State: HerbloreRecipeState.Bottling } } && Targets.IsDoing(action, step.Target))
+            {
+                NowRunning(game, step, action, "the toolbelt is full, and it goes on with the brew under way");
+                return;
+            }
+            End(step, StepStatus.Done, DoneText(game, step));
+            return;
+        }
         if (step.Run == RunState.Waiting && s_clock < step.RetryAt) return;
         step.RetryAt = s_clock + RetrySeconds;
 
@@ -3381,7 +3393,14 @@ public static partial class Queue
             List<IActiveToolbeltSlot> slots = belt.Toolbelt.GetAvailableSlotsForItem(item).Where(a => a.Slot.UnlockRequirements.AreMet).ToList();
             if (slots.Count == 0) return;
             IActiveToolbeltSlot slot = slots.FirstOrDefault(a => a.Equipped?.Item == item) ?? slots.FirstOrDefault(a => a.Equipped == null) ?? slots[0];
-            belt.EquipItem(item, have, slot.Slot);
+            // Another running step that puts its own item in this slot keeps it: two of them would take turns pushing
+            // each other's out, round after round.
+            if (slot.Equipped?.Item is { } other && other != item
+                && Steps.Any(s => !ReferenceEquals(s, step) && s.Run == RunState.Running && BeltProduct(game, s)?.Id == other.Id)) return;
+            // (what goes back to the bank from the slot is not made: "make N more" leaves it out, as the Equip step does)
+            s_takingBack = true;
+            try { belt.EquipItem(item, have, slot.Slot); }
+            finally { s_takingBack = false; }
         }
         catch (Exception e) { Trace($"{Number(step)}: could not put {item.DisplayName.GetPluralText(2)} in the toolbelt: {e.Message}"); }
     }
@@ -4517,8 +4536,32 @@ public static partial class Queue
         return cap > 0 && Techniques.Level(game, g.Subject) >= Math.Min(g.Amount, cap);
     }
 
-    /// <summary>True when either of the step's goals is reached.</summary>
-    static bool Reached(Game game, Step step) => Goals(step).Any(g => Reached(game, step, g));
+    /// <summary>True when either of the step's goals is reached, or the toolbelt it fills is full (see <see cref="BeltFull"/>).</summary>
+    static bool Reached(Game game, Step step) => Goals(step).Any(g => Reached(game, step, g)) || BeltFull(game, step) != null;
+
+    /// <summary>
+    /// A step that puts what it makes in the toolbelt, as it runs: the toolbelt now holds as many of it as its loop's goal
+    /// ("until the toolbelt holds 300") or its own "only if the toolbelt holds fewer than 300" asks for, so the step ends
+    /// there instead of going on to its own goal (until it stops by itself: the last herb, far past the 300). Null: not so.
+    /// </summary>
+    static IGoal? BeltFull(Game game, Step step)
+    {
+        if (BeltProduct(game, step) is not { } item) return null;
+        long now = InToolbelts(game, item.Id);
+        if (step.If is { Until: Until.ToolBelow } only && only.Subject == item.Id && now >= only.Amount) return only;
+        if (step.IsMember && LoopOf(step) is { } loop)
+            foreach (IGoal g in Goals(loop))
+                if (g.Until == Until.ToolAtLeast && g.Subject == item.Id && now >= g.Amount) return g;
+        return null;
+    }
+
+    /// <summary>A running loop's working step: the loop it belongs to (the first step above it that is not one of them).</summary>
+    static Step? LoopOf(Step member)
+    {
+        for (int i = Steps.IndexOf(member) - 1; i >= 0; i--)
+            if (!Steps[i].IsMember) return Steps[i].IsLoop ? Steps[i] : null;
+        return null;
+    }
 
     static bool Reached(Game game, Step step, IGoal g) => g.Until switch
     {
@@ -4544,7 +4587,9 @@ public static partial class Queue
 
     /// <summary>"done" with the reason when the step's second goal ended it (the first one is the plain "done").</summary>
     static string DoneText(Game game, Step step) =>
-        step.Until == Until.FoodRunsOut && Reached(game, step, step) ? Lang.T("queue.done_food_ran_out", "done: the food ran out")
+        !Goals(step).Any(g => Reached(game, step, g)) && BeltFull(game, step) is { } full
+            ? Lang.F("queue.done_toolbelt_full", "done: the toolbelt holds {count:N0} {item}", ("count", InToolbelts(game, full.Subject)), ("item", full.SubjectName))
+        : step.Until == Until.FoodRunsOut && Reached(game, step, step) ? Lang.T("queue.done_food_ran_out", "done: the food ran out")
         : step.Until == Until.ToolRunsOut && Reached(game, step, step) ? Lang.F("queue.done_toolbelt_ran_out", "done: no {item} left in the toolbelt", ("item", step.SubjectName))
         : !Reached(game, step, step) && step.Others.FirstOrDefault(g => Reached(game, step, g)) is { } other
             ? Lang.F("queue.done_2", "done: {progress} ({second})", ("progress", Progress(game, step, other)), ("second", other.Text)) : Lang.T("state.done", "done");

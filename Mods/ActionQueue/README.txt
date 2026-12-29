@@ -436,6 +436,10 @@ never puts more in from the bank by itself. What the queue does with it:
     toolbelt holds 50 Farming Potions". Already 50 when its turn comes: the
     loop does not run. A slot you have not unlocked yet (or a potion whose requirement you do
     not meet) skips the loop and says so, instead of making potions that cannot go in.
+    A step of the loop that puts them in the toolbelt as they are made stops as soon as the
+    toolbelt holds the loop's number, even when its own goal is further off ("until it stops
+    by itself"): it says "done: the toolbelt holds 300 Farming Potions" (a brew being bottled
+    is finished first, so a few more can go in).
   - With a combat loadout, switch the loadout first and put the potion in after it. A loadout
     brings its own toolbelt, so a potion put in before the switch stays with the old loadout.
 Example (start over at the end ON): Equip: Rabbit Oven Mitts -> Cooking: Shrimp until no
@@ -586,6 +590,8 @@ is level 85+, so no coal is mined for Dragonite Bars before you can mine the ore
     runs low. In a queue where nothing else is left to do, a full toolbelt ends the queue.
     While the slot is locked (or the potion's requirement is not met), the step is not taken,
     and says so: the potions could not go in, and it would only make more of them each round.
+    A step taken that puts the potions in as they are made also stops once the toolbelt
+    holds that number, not only at its own goal.
   - The two that compare two items make a pair that takes turns, round after round: make 1,000
     Air Runes only if the bank holds fewer Air Runes than Earth Runes, and 1,000 Earth Runes
     only if it holds at least as many Air Runes as Earth Runes. On a tie the second step is
