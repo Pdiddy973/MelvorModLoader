@@ -42,6 +42,7 @@ public class ActionQueueMod : IMod
         Lang.Changed += () => Callable.From(LanguageChanged).CallDeferred();
         ctx.Frame += Tick;
         GameButtons.Watch(ctx.Tree);
+        _ = new SteadyBar(ctx.Tree, ctx.Log);
         // A character is opened: the game adds its screen, then computes the time it was closed. Bind right here,
         // so a queue that was running carries on through that time.
         ctx.Tree.NodeAdded += node =>

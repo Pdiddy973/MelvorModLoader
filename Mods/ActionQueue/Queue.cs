@@ -459,6 +459,9 @@ public static partial class Queue
         /// <summary>0.26.0+: a Herblore step whose goal is reached bottles the rest of its brew first.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool FinishBrew { get; set; }
+        /// <summary>The bottom bar is kept steady while the queue runs.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool SteadyBar { get; set; }
         /// <summary>0.25.0+: the window puts new steps at the top of the list (of their lane) instead of at the end.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool AddTop { get; set; }
@@ -1045,6 +1048,8 @@ public static partial class Queue
     public static bool HideQueueButton { get; private set; }
     /// <summary>0.26.0 (rmobis on Nexus): a Herblore step whose goal is reached bottles the rest of the brew before it ends.</summary>
     public static bool FinishBrew { get; private set; }
+    /// <summary>The game's bottom bar stays open and in place while the queue runs (see <see cref="ActionQueue.SteadyBar"/>).</summary>
+    public static bool SteadyBar { get; private set; }
     /// <summary>0.25.0 (TiberXtreme on Nexus): the window's new steps go to the top of the list (of their lane), not to the end.</summary>
     public static bool AddTop { get; private set; }
     /// <summary>Not before this moment (queue clock): just after a character is opened or offline progress ends, the game and Multitask settle first.</summary>
@@ -1135,6 +1140,7 @@ public static partial class Queue
         GameCreate = saved?.GameCreate ?? false;
         HideQueueButton = saved?.HideQueueButton ?? false;
         FinishBrew = saved?.FinishBrew ?? false;
+        SteadyBar = saved?.SteadyBar ?? false;
         AddTop = saved?.AddTop ?? false;
         IdleSays("");
         s_idleOwned = s_idleBlocked = s_idleRanOut = false;
@@ -1334,7 +1340,7 @@ public static partial class Queue
             Dictionary<string, Saved> all = Read();
             Snapshot? run = withRun ? TakeSnapshot() : all.TryGetValue(s_character, out Saved? old) ? old.Run : null;
             all[s_character] = new Saved { Steps = Steps, Repeat = Repeat, OnceLanes = s_onceLanes.OrderBy(l => l).ToList(), StopWhen = StopWhen, StopAtEnd = StopAtEnd,
-                Then = Then == "" ? null : Then, Name = Name, Presets = new Dictionary<string, Preset>(s_presets), SideBySide = SideBySide, Idle = Idle, IdleAlways = IdleAlways, GameCreate = GameCreate, HideQueueButton = HideQueueButton, FinishBrew = FinishBrew, AddTop = AddTop, Run = run };
+                Then = Then == "" ? null : Then, Name = Name, Presets = new Dictionary<string, Preset>(s_presets), SideBySide = SideBySide, Idle = Idle, IdleAlways = IdleAlways, GameCreate = GameCreate, HideQueueButton = HideQueueButton, FinishBrew = FinishBrew, SteadyBar = SteadyBar, AddTop = AddTop, Run = run };
             File.WriteAllText(FilePath, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch (Exception e) { Log("The queue could not be saved: " + e.Message); }
@@ -1695,6 +1701,15 @@ public static partial class Queue
         if (FinishBrew == on) return;
         FinishBrew = on;
         Trace(on ? "a Herblore step finishes its brew before it ends" : "a Herblore step ends as soon as its goal is reached");
+        Save();
+        RaiseChanged();
+    }
+
+    public static void SetSteadyBar(bool on)
+    {
+        if (SteadyBar == on) return;
+        SteadyBar = on;
+        Trace(on ? "the bottom bar is kept steady while the queue runs" : "the bottom bar is left as the game shows it");
         Save();
         RaiseChanged();
     }

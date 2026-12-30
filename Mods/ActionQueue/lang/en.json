@@ -778,6 +778,7 @@
   "window.options.idle_always": "when there is nothing to do: {name}",
   "window.options.no_queue_button": "\"+ Queue\" is hidden",
   "window.options.none": "nothing set",
+  "window.options.steady_bar": "steady bottom bar",
   "window.options.stop": "stops when {stop}",
   "window.options.stop_round": "stops after the round in which {stop}",
   "window.options.then": "then: {name}",
@@ -905,6 +906,8 @@
   "window.start_action_game_first_then": "Start an action in the game first, then press this.",
   "window.start_queue": "Start the queue",
   "window.starts_over": "   (starts over)",
+  "window.steady_bar": "Keep the bottom bar steady while the queue runs",
+  "window.steady_bar.tip": "For loops and short steps.\nON: while the queue runs, the game's bottom bar (items and XP per hour, time left) stays open between two steps,\nits parts keep their place, and its rates cover the whole tracking period chosen in the bar, not only the current action.\nOFF: the bar starts over with each step, as the game does it.",
   "window.step_by_step": "Step by step",
   "window.step_changed": "Step {number} changed: {name}, {goal}.",
   "window.step_count": {
