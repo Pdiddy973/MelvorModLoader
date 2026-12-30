@@ -15,12 +15,19 @@ GEREKSINIM (Requirements):
 Melvor Mod Loader (link the loader's mod page)
 
 YUKLENECEK DOSYALAR (MelvorModLoader_src klasorunden):
-MAIN FILE:  dist\ActionQueue-0.26.1.zip   (name: Action Queue, version 0.26.1)  -  0.26.0 dosyasini Archived yap
+MAIN FILE:  dist\ActionQueue-0.27.0.zip   (name: Action Queue, version 0.27.0)  -  0.26.1 dosyasini Archived yap
 
 YUKLENECEK GORUNTULER (MelvorModLoader_src klasorunden):
 Dev\shots\sira-2-pencere.png (main image), sira-5-yan-yana.png, sira-3-plan.png, sira-4-kayitli.png, sira-1-ekran-seridi.png
 
 DEGISIKLIK LISTESI (Changelogs sekmesi):
+0.27.0
+- New: a "Buy from the shop" step, at the end of the skill list. For something that gives an item you say how many you want to have, and the step buys only what is missing, so a queue that starts over tops you up each round. Upgrades are bought once. It pays the shop's price, buys as many as you can afford and only buys while the game is open. Bank slots are not in the list (made by Pdiddy973 on GitHub, thank you!)
+- New: "put them in the toolbelt as they are made" on recipes that make something for a toolbelt (potions, oven mitts, tools). The step puts what it makes into the slot itself, also while the game is closed. This takes the place of the box that added an Equip step for them (made by Pdiddy973, thank you!)
+- New: goals about the toolbelt. "The toolbelt holds this many of an item" ends a step that makes that item, or a "Loop until", once the slot has your number, and "only if" can ask for at least or fewer than a number, so a potion is brewed only when the slot runs low (made by Pdiddy973, thank you!)
+- With that goal on a step, all the bank already holds of the potion goes into the slot first, so the step can finish without brewing, also with no herbs left. Picking the goal ticks the toolbelt box for you
+- Share codes with a Buy step start with AQ19:, with a toolbelt goal or setting with AQ20: (older versions refuse them)
+
 0.26.1
 - Fixed: a fishing step whose priority fish is still locked waited as long as another lane, or something running beside it, was making its bait, and the steps after it waited too. It is now skipped, says what it needs, and the next step starts. The same goes for a fishing spot you have not unlocked. It still waits while an earlier step is at work, since that one may unlock it (made by Pdiddy973 on GitHub, thank you!)
 
@@ -275,7 +282,12 @@ Not a cheat: it only presses the buttons you would press, at the moment you woul
 [center][b][url=https://discord.gg/q6aexZZSAf]Join Discord for updates, support and feedback[/url]  |  [url=https://falorfrozen-cmd.github.io/MelvorModLoader/]Wiki and guides[/url]  |  [url=https://github.com/falorfrozen-cmd/MelvorModLoader]Source on GitHub[/url]  |  [url=https://www.patreon.com/cw/ModPact]Support on Patreon[/url][/b][/center]
 
 [size=5][b]Start here[/b][/size]
-This is Action Queue [b]0.26.1[/b], tested on game version [b]0.11.9[/b] (the update of 21 December 2026) with Melvor Mod Loader 0.3.2. Open a character and press [b]F6[/b] (or use the [b]Mods[/b] button in the top bar, where the key can be changed). Drag the window by its title bar to put it where you like; a double-click there centres it again. Its right edge and bottom-right corner make it bigger.
+This is Action Queue [b]0.27.0[/b], tested on game version [b]0.11.9[/b] (the update of 21 December 2026) with Melvor Mod Loader 0.3.2. Open a character and press [b]F6[/b] (or use the [b]Mods[/b] button in the top bar, where the key can be changed). Drag the window by its title bar to put it where you like; a double-click there centres it again. Its right edge and bottom-right corner make it bigger.
+
+[size=5][b]New in 0.27: buy from the shop, potions straight into the toolbelt[/b][/size]
+Choose [b]Buy from the shop[/b] at the end of the skill list and pick what to buy, from the shop's own list and prices. Say how many you want to have and the step buys only the difference, so "Buy, then Equip" in a queue that repeats replaces only what was used up. It buys as many as you can afford, and only while the game is open.
+
+For a potion, oven mitts or a tool, tick [b]put them in the toolbelt as they are made[/b] under the form and no Equip step is needed, also while the game is closed. Pick [b]the toolbelt holds this many of an item[/b] as the goal and the step ends once the slot has your number: the box is ticked for you, and what the bank already holds goes in first. [b]Only if the toolbelt holds fewer than[/b] a number brews only when the slot runs low. The same goals work on a "Loop until" step. Made by [b]Pdiddy973[/b] on GitHub: thank you!
 
 [size=5][b]New in 0.25: add at the top[/b][/size]
 Tick [b]Add at the top[/b] (top right, in the row with "Saved queues") and every new step goes first instead of last: the button then reads [b]Add step at the top[/b]. Each one you add goes above the last, so the newest comes first. In lanes it goes to the top of its own lane. A plan from "Plan an item" goes there as one block in its own order, and it counts only what runs now, not the steps it will run before. A running step is never interrupted: the new step starts as soon as there is room. To bring steps that are already in the list up, select them and right-click: [b]Move to top[/b]. Asked for by TiberXtreme: thank you!
@@ -423,8 +435,8 @@ Plans cover Woodcutting, Mining, Fishing, Hunting, Smithing, Cooking, Crafting, 
 
 [size=5][b]How it works[/b][/size]
 [list]
-[*][b]Pick what to do:[/b] choose a skill, then click the list and type to search (grouped like the skill page, with the game's pictures), or press "Use my current action".
-[*][b]Pick when it ends:[/b] when it stops by itself, when you own a number of an item, when you have made a number more of an item (whatever the bank already holds), when it has been done a number of times (every catch, hit, finished bar, lap or kill counts, like mastery), when it has used up a number of an item, when a skill reaches a level, after a number of minutes, when only a number of an item are left (fight until only 5 of your food are left), when the food runs out (a fight, Thieving, Agility), or when a toolbelt item runs out (a potion, oven mitts). For the item goal the item is filled in with what the action makes (Smithing: Gold Bar counts Gold Bars); you can still pick another one.
+[*][b]Pick what to do:[/b] choose a skill, then click the list and type to search (grouped like the skill page, with the game's pictures), or press "Use my current action". At the end of the skill list are the steps that are not a skill: sell, buy, equip, unequip and go to a saved queue.
+[*][b]Pick when it ends:[/b] when it stops by itself, when you own a number of an item, when you have made a number more of an item (whatever the bank already holds), when it has been done a number of times (every catch, hit, finished bar, lap or kill counts, like mastery), when it has used up a number of an item, when a skill reaches a level, after a number of minutes, when only a number of an item are left (fight until only 5 of your food are left), when the food runs out (a fight, Thieving, Agility), when a toolbelt item runs out (a potion, oven mitts), or when the toolbelt holds a number of what the step makes. For the item goal the item is filled in with what the action makes (Smithing: Gold Bar counts Gold Bars); you can still pick another one.
 [*][b]Sacrificial Anvil per step:[/b] when the recipe has the game's anvil switch, tick the box next to it and that step smiths with the anvil; leave it unticked and it smiths without.
 [*][b]Start the queue.[/b] One line at the top of the screen shows the current step and its progress.
 [*][b]Repeat the queue[/b] turns the queue into a loop.

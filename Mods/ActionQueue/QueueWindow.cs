@@ -411,7 +411,7 @@ public sealed partial class QueueWindow
         _untilLabel.CustomMinimumSize = new Vector2(50, 0);
         until.AddChild(_untilLabel);
         FillKinds(_untilPick, withStops: true);
-        _untilPick.ItemSelected += _ => UntilChanged();
+        _untilPick.ItemSelected += _ => { UntilChanged(); TickBeltBox(Kind); };
         until.AddChild(_untilPick);
         until.AddChild(_amount);
         _item.Control.CustomMinimumSize = new Vector2(280, 0);
@@ -455,7 +455,7 @@ public sealed partial class QueueWindow
         until.AddChild(_foodSkill);
         until.AddChild(_pseudoNote);
         _orBox.TooltipText = Lang.F("window.goal.or_tip", "Give the step more goals (up to {most}, \"+ or\" adds one): it is over when any one is reached\n(e.g. until a Gold Topaz Ring is in the bank, or until 780 Salmon are used up).", ("most", Step.MostGoals));
-        _orBox.Toggled += on => { if (!on) _orCount = 1; UntilChanged(); PaintEndless(); };
+        _orBox.Toggled += on => { if (!on) _orCount = 1; UntilChanged(); PaintEndless(); if (on) TickPickedBeltBox(); };
         until.AddChild(_orBox);
         until.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
         OfferLanes(LanesOffered());
@@ -489,7 +489,7 @@ public sealed partial class QueueWindow
             orLabel.CustomMinimumSize = new Vector2(50, 0);
             row.Row.AddChild(orLabel);
             FillKinds(row.Pick, withStops: false);
-            row.Pick.ItemSelected += _ => { OrChanged(row); FillTasks(); FillTools(); };
+            row.Pick.ItemSelected += _ => { OrChanged(row); FillTasks(); FillTools(); TickBeltBox(row.Kind); };
             row.Row.AddChild(row.Pick);
             row.Row.AddChild(row.Amount);
             row.Item.Control.CustomMinimumSize = new Vector2(280, 0);
@@ -2491,7 +2491,7 @@ public sealed partial class QueueWindow
     }
 
     /// <summary>For tests: pick how a step ends, the way the list does.</summary>
-    public void ChooseUntil(Until kind) { _untilPick.Select(_untilPick.GetItemIndex((int)kind)); UntilChanged(); }
+    public void ChooseUntil(Until kind) { _untilPick.Select(_untilPick.GetItemIndex((int)kind)); UntilChanged(); TickBeltBox(kind); }
     public double AmountShown => _amount.Value;
     public void SetAmount(double value) => _amount.Value = value;
     /// <summary>For tests: the level goal's choices as "key|words shown" (0.18.0: skills and Agility's techniques).</summary>
@@ -2705,7 +2705,7 @@ public sealed partial class QueueWindow
     public bool OrShown => _orBox.Visible;
     public void PressOr(bool on) => _orBox.ButtonPressed = on;
     public bool OrRowShown => _orRow.Visible;
-    public void ChooseOrUntil(Until kind) { _orPick.Select(_orPick.GetItemIndex((int)kind)); OrChanged(); }
+    public void ChooseOrUntil(Until kind) { _orPick.Select(_orPick.GetItemIndex((int)kind)); OrChanged(); TickBeltBox(kind); }
     public void SetOrAmount(double value) => _orAmount.Value = value;
     public bool ChooseOrItem(string itemId) => _orItem.Select(itemId);
     /// <summary>For tests: the "or until" rows shown, "+ or" and "-" as clicks do, and a row's goal (0 is the first "or" row).</summary>
@@ -2713,7 +2713,7 @@ public sealed partial class QueueWindow
     public bool AddOrShown => _ors.Any(r => r.Row.Visible && r.More.Visible);
     public void PressAddOr() { foreach (GoalRow r in _ors) if (r.Row.Visible && r.More.Visible) { r.More.EmitSignal(BaseButton.SignalName.Pressed); return; } }
     public void PressRemoveOr() { foreach (GoalRow r in _ors) if (r.Row.Visible && r.Less.Visible) { r.Less.EmitSignal(BaseButton.SignalName.Pressed); return; } }
-    public void ChooseOrUntil(int row, Until kind) { GoalRow r = _ors[row]; r.Pick.Select(r.Pick.GetItemIndex((int)kind)); OrChanged(r); FillTasks(); }
+    public void ChooseOrUntil(int row, Until kind) { GoalRow r = _ors[row]; r.Pick.Select(r.Pick.GetItemIndex((int)kind)); OrChanged(r); FillTasks(); TickBeltBox(kind); }
     public void SetOrAmount(int row, double value) => _ors[row].Amount.Value = value;
     public bool ChooseOrItem(int row, string itemId) => _ors[row].Item.Select(itemId);
     public bool ChooseOrLevel(int row, string skillName)
@@ -2856,6 +2856,19 @@ public sealed partial class QueueWindow
         if (Kind != was) UntilChanged();
         for (int i = 0; i < _ors.Length; i++) if (_ors[i].Kind != orsWere[i]) OrChanged(_ors[i]);
         FillTools();
+    }
+
+    /// <summary>"The toolbelt holds this many" picked for a plain step: it counts only what the step puts in, so the box is ticked too.</summary>
+    void TickBeltBox(Until kind)
+    {
+        if (kind == Until.ToolAtLeast && _thenEquip.Visible && BeltGoalOffered) _thenEquip.ButtonPressed = true;
+    }
+
+    /// <summary>The same for the goals that are picked already: another recipe starts with its box unticked, an "or" row comes back.</summary>
+    void TickPickedBeltBox()
+    {
+        TickBeltBox(Kind);
+        foreach (GoalRow r in OrRows) TickBeltBox(r.Kind);
     }
 
     void UntilChanged()
@@ -3830,6 +3843,7 @@ public sealed partial class QueueWindow
         IfShown();
         _thenEquip.SetPressedNoSignal(false);
         PaintThenEquip();
+        TickPickedBeltBox();   // (the goal list may still say "the toolbelt holds this many": the next Add would be refused without the box)
         ClearGear();
         foreach (OptionButton pick in _ors.Select(r => r.Currency).Prepend(_currencyPick).Append(_ifCurrency)) ResetCurrency(pick);
         _huntFor = "";

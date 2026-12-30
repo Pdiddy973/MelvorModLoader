@@ -1,4 +1,4 @@
-Action Queue 0.26.1  -  a mod for Melvor Idle 2
+Action Queue 0.27.0  -  a mod for Melvor Idle 2
 ==============================================
 
 Chains actions: do one thing until a goal is reached, then start the next. For example:
@@ -285,7 +285,8 @@ shows that rank instead of its price) and can still be queued for later.
     only what is missing, so in a loop or with "start over at the end" it tops the bank up
     each round. For something that can be worn or go in a toolbelt (arrows, bolts, potions...)
     what is worn or in a toolbelt counts too, and the step
-    reads "until you have 500 (in the bank and worn)": "Buy, then Equip" in a queue that
+    reads "until you have 500 (in the bank and worn)", or "(in the bank and toolbelts)":
+    "Buy, then Equip" in a queue that
     starts over only buys what was used up, not a new stack each time round. Only the
     loadout in use counts: arrows worn in one of your other combat loadouts are not seen,
     so the step buys them again.
@@ -431,21 +432,26 @@ never puts more in from the bank by itself. What the queue does with it:
   - "the toolbelt holds this many of an item" and "the toolbelt holds fewer than this many" are
     goals of a "Loop until" step (see LOOP UNTIL) and kinds of "only if" (see ONLY IF), for any
     skill's toolbelt items: potions, oven mitts, utilities, tools. A tool or other item that is
-    not used up counts 0 or 1 ("only if the toolbelt holds fewer than 1" = it is not in). They count only what is in
+    not used up counts 0 or 1 ("only if the toolbelt holds fewer than 1" = it is not in; asking
+    for more than one of it counts as one). They count only what is in
     the toolbelt, not the bank. "The toolbelt holds this many" is also a plain step's goal (or
     "or" goal), but only for what the step itself makes with "put them in the toolbelt as they
     are made" ticked (see below): what any other step makes goes to the bank. "Herblore:
-    Farming potion until the toolbelt holds 50 Farming Potions", ticked, stops at 50 (a brew
-    being bottled is finished first); already 50 when its turn comes, it says so and does not
-    run. To top a slot up to 50 with a loop instead: a loop of "Herblore: Farming potion
+    Farming potion until the toolbelt holds 50 Farming Potions", ticked, stops once the slot
+    holds 50 or more (with "Finish the Herblore brew" on, a brew being bottled is filled
+    first); already 50 when its turn comes, it says so and does not run. Picking this goal ticks the box for you. What the bank already holds of the potion goes
+    into the slot as the step's turn comes, before the goal is looked at: with 50 in the bank
+    the step is done without brewing, also when you have no herbs left. All of it goes in,
+    so with 200 in the bank the slot gets 200. To top a slot up to 50
+    with a loop instead: a loop of "Herblore: Farming potion
     10 times" with "put them in the Farming toolbelt as they are made" ticked, "again until the
     toolbelt holds 50 Farming Potions". Already 50 when its turn comes: the
     loop does not run. A slot you have not unlocked yet (or a potion whose requirement you do
     not meet) skips the loop and says so, instead of making potions that cannot go in.
     A step of the loop that puts them in the toolbelt as they are made stops as soon as the
     toolbelt holds the loop's number, even when its own goal is further off ("until it stops
-    by itself"): it says "done: the toolbelt holds 300 Farming Potions" (a brew being bottled
-    is finished first, so a few more can go in).
+    by itself"): it says "done: the toolbelt holds 300 Farming Potions" (with "Finish the
+    Herblore brew" on, a brew being bottled is filled first, so a few more go in).
   - With a combat loadout, switch the loadout first and put the potion in after it. A loadout
     brings its own toolbelt, so a potion put in before the switch stays with the old loadout.
 Example (start over at the end ON): Equip: Rabbit Oven Mitts -> Cooking: Shrimp until no
@@ -504,7 +510,7 @@ of their own:
     (none of its steps could do any real work); "this many times" (1 runs it once), "for this many
     minutes", "until I own N", "until only N are left", "until a skill reaches a level",
     "until I have this much currency", "until a mastery task is complete" or "until the toolbelt
-    holds this many of an item" (see TOOLBELT) run it again until
+    holds this many of an item" or "fewer than this many" (see TOOLBELT) run it again until
     one of them is reached. "Or" goals and "only if" work as on any step.
   - The goal is looked at as each round starts (the block always finishes a round). Tick
     "check after each step" to look at it each time one of the loop's steps is over too: once
@@ -770,7 +776,8 @@ Press "Saved queues" at the top of the window.
     older than 0.13 an AQ4 code, one older than 0.15 an AQ5 code, one older than 0.17 an AQ6
     code, one older than 0.18 an AQ7 code, one older than 0.19 an AQ8 code, one older than
     0.20 an AQ9 code, one older than 0.21 an AQ10 code, one older than 0.22 an AQ11 code,
-    one older than 0.23 an AQ12 code, and one older than 0.24 an AQ14 or AQ15 code: it
+    one older than 0.23 an AQ12 code, one older than 0.24 an AQ14 or AQ15 code, one older
+    than 0.26 an AQ17 or AQ18 code, and one older than 0.27 an AQ19 or AQ20 code: it
     refuses it instead of running the queue without those parts. A code made by a newer version
     than yours says so: update the mod to read it.
   - To use somebody's code: paste it into the box and press Import, then Load it.
@@ -814,6 +821,8 @@ GOOD TO KNOW
       bait (since 0.21.0) are the exceptions: an Equip step puts a potion or oven mitts in, or
       changes the bait, while the game is closed too, and an Unequip step (0.22.0) takes a
       toolbelt item out then too.
+    - The queue only buys from the shop while the game is open: a Buy step waits for that
+      too.
     - If your character dies in a fight while the game is closed, the queue pauses, as it does
       while the game is open.
     - A paused fight (a boss that waits for you, or the game's pause button) stays paused
@@ -940,6 +949,8 @@ and the sale of items kept as placeholders (0.26.0) were made by Pdiddy973 on Gi
 a Herblore brew was asked for by rmobis on Nexus. Thank you!
 Pdiddy973 also made the fix for fishing steps that waited behind a locked priority fish (0.26.1).
 Thank you!
+"Buy from the shop", the toolbelt goals and "only if", and "put them in the toolbelt as they are
+made" (0.27.0) were made by Pdiddy973 on GitHub. Thank you!
 
 
 UNINSTALL

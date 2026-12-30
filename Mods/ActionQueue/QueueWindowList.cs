@@ -799,9 +799,11 @@ public sealed partial class QueueWindow
         // (editing a step: only the toolbelt's, which is the step's own setting, not a step of its own)
         Step? equip = _editing == null ? ThenEquipFor() : ThenEquipFor() is { IsToolbelt: true } own ? own : null;
         string key = equip == null ? "" : equip.TargetId;
-        if (key != _thenEquipFor) { _thenEquipFor = key; _thenEquip.SetPressedNoSignal(false); }
+        bool another = key != _thenEquipFor;
+        if (another) { _thenEquipFor = key; _thenEquip.SetPressedNoSignal(false); }
         _thenEquip.Visible = equip != null;
         RefreshBeltKinds();
+        if (another) TickPickedBeltBox();
         if (equip == null) return;
         bool locked = equip.IsToolbelt && _game != null && Queue.ToolLocked(_game, equip.TargetId);
         _thenEquip.RemoveThemeColorOverride("font_color");

@@ -2828,6 +2828,7 @@ public static partial class Queue
     /// <summary>What it is compared with: the second item's count in the bank (two items compared), or the number.</summary>
     static long IfOther(Game game, IGoal g, Step? where) => IfIsRelative(g.Until)
         ? OwnedOrBelted(game, (g as Goal)?.Than ?? "", where)
+        : IfIsTool(g.Until) ? (long)BeltTarget(game, g)   // (a tool goes in once: "at least 5" of it is "it is in", "fewer than 5" is "it is not")
         : (long)g.Amount;
 
     /// <summary>
@@ -2943,6 +2944,18 @@ public static partial class Queue
             End(step, StepStatus.Skipped, Lang.F("queue.skipped_reason", "skipped: {why}", ("why", Lang.F("queue.tool_locked", "{item} cannot go in the toolbelt yet (its slot is locked or a requirement is not met)", ("item", belted.DisplayName.GetPluralText(2))))));
             return;
         }
+        // "Until the toolbelt holds N" with some of them in the bank already: they go in now, before the goal is read, so a
+        // step with no materials left still does its job instead of being skipped with the potions in the bank.
+        // (Not when another of its goals is reached already: it ends without making any, and the slot is left as it was.)
+        bool movedIn = false;
+        if (WaitsForBelt(game, step) is { } waited
+            && (step.Ran || !Goals(step).Any(g => g.Until != Until.ToolAtLeast && ReadsTheGame(g) && Reached(game, step, g))))
+        {
+            long held = InToolbelts(game, waited.Id);
+            PutMadeInToolbelt(game, step);
+            movedIn = InToolbelts(game, waited.Id) > held;
+            if (movedIn) s_ranThisRound = true;   // (it did something: the queue has not "done nothing")
+        }
         if (!step.Ran && Goals(step).FirstOrDefault(g => ReadsTheGame(g) && Reached(game, step, g)) is { } already)
         {
             // Paused while it bottled the rest of its brew (0.26.0): it goes on with that. Ended here, the brew would run on with no step to stop it.
@@ -2963,6 +2976,7 @@ public static partial class Queue
                     ? Lang.F("queue.done_no_left_bank_food", "done: no {food} left in the bank (its food), nothing to do", ("food", food.DisplayName.GetPluralText(2)))
                     : Lang.T("queue.done_no_food_selected_nothing", "done: no food is selected for it, nothing to do"),
                 Until.ToolRunsOut => Lang.F("queue.done_none_toolbelt_nothing", "done: no {item} is in the toolbelt, nothing to do", ("item", already.SubjectName)),
+                Until.ToolAtLeast when movedIn => DoneText(game, step),
                 Until.ToolAtLeast => Lang.F("queue.done_toolbelt_already_holds", "done: the toolbelt already holds {count:N0} {item}, nothing to do", ("count", InToolbelts(game, already.Subject)), ("item", already.SubjectName)),
                 Until.Currency => Lang.F("queue.done_already_have_currency", "done: you already have {owned:N0} {currency}, nothing to do", ("owned", Money(game, already)), ("currency", already.SubjectName)),
                 _ => Lang.F("queue.done_already_level_nothing_do", "done: {subjectName} is already level {level}, nothing to do", ("subjectName", Techniques.NameFor(already.Subject, already.SubjectName)), ("level", Level(game, already))),
@@ -3800,9 +3814,10 @@ public static partial class Queue
             }
             loop.LoopRounds++;
             bool worked = members.Any(Worked);
-            if (!worked || Goals(loop).Any(g => g.Until != Until.Stops && LoopGoalReached(game, loop, g, loop.LoopRounds, loop.LoopSeconds)))
+            bool reached = Goals(loop).Any(g => g.Until != Until.Stops && LoopGoalReached(game, loop, g, loop.LoopRounds, loop.LoopSeconds));
+            if (!worked || reached)
             {
-                EndLoop(loop, !worked ? Lang.P("queue.done_looped_idle", loop.LoopRounds, "done: looped once (the last round did nothing)", "done: looped {count} times (the last round did nothing)")
+                EndLoop(loop, !worked && !reached ? Lang.P("queue.done_looped_idle", loop.LoopRounds, "done: looped once (the last round did nothing)", "done: looped {count} times (the last round did nothing)")
                     : Lang.P("queue.done_looped", loop.LoopRounds, "done: looped once", "done: looped {count} times"));
                 continue;
             }
@@ -4573,6 +4588,14 @@ public static partial class Queue
             foreach (IGoal g in Goals(loop))
                 if (g.Until == Until.ToolAtLeast && g.Subject == item.Id && now >= BeltTarget(game, g)) return g;
         return null;
+    }
+
+    /// <summary>The item a step puts in the toolbelt and waits for there, by its own goal or its loop's (null: it does not).</summary>
+    static Item? WaitsForBelt(Game game, Step step)
+    {
+        if (BeltProduct(game, step) is not { } item) return null;
+        bool Waits(Step s) => Goals(s).Any(g => g.Until == Until.ToolAtLeast && g.Subject == item.Id);
+        return Waits(step) || step.IsMember && LoopOf(step) is { } loop && Waits(loop) ? item : null;
     }
 
     /// <summary>
