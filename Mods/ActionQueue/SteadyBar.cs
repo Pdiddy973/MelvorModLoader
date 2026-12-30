@@ -3,7 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using GamesByMalcs.Melvor2;
+using GamesByMalcs.Melvor2.Components.CurrencyWallets;
+using GamesByMalcs.Melvor2.Components.Inventories;
 using GamesByMalcs.Melvor2.Components.Trackers;
+using GamesByMalcs.Melvor2.Data.Currencies;
+using GamesByMalcs.Melvor2.Data.Items;
 using Godot;
 
 namespace ActionQueue;
@@ -34,11 +38,20 @@ sealed class SteadyBar
         ("EquipableView", "LossesContainer"),
     };
 
+    /// <summary>The parts the game shows only at times: while one is hidden, an empty one of its width takes its place.</summary>
+    static readonly (string Owner, string Name)[] s_hiding =
+    {
+        ("", "PresenceContainer"), ("", "DamageView"), ("", "EquipableView"), ("BankView", "ShowAllGainsLabel"), ("BankView", "ShowAllLossesLabel"),
+    };
+
+    /// <summary>The most room a part needed in this stretch of <see cref="KeepRoom"/> seconds and in the one before it.</summary>
     sealed class Room
     {
-        public required Vector2 Before;
-        public float Width;
-        public double Needed;
+        public Vector2 Before;
+        public float Width, WidthBefore;
+        public double Since;
+        public Control? Spacer;
+        public float Most => Math.Max(Width, WidthBefore);
     }
 
     readonly Dictionary<Control, Room> _rooms = new();
@@ -48,6 +61,11 @@ sealed class SteadyBar
     TrackerComponent? _last;
     Game? _game;
     bool _on, _broken;
+    /// <summary>What each action used up when it was last measured (a step that just started has no samples yet).</summary>
+    readonly Dictionary<object, HashSet<object>> _uses = new(ReferenceEqualityComparer.Instance);
+    /// <summary>The time left written last, and for which action.</summary>
+    (object? Action, double Hours) _written;
+    object? _action;
     ulong _lookedFor;
 
     public SteadyBar(SceneTree tree, Action<string> log)
@@ -62,12 +80,15 @@ sealed class SteadyBar
 
     void Tick()
     {
-        if (_broken) return;
         try { Look(); }
         catch (Exception e)
         {
+            // (the bar is given back as it was; the next start of the queue tries again)
             _broken = true;
             _log("The bottom bar could not be kept still: " + e.Message);
+            try { Undo(); }
+            catch (Exception again) { _log("The bottom bar could not be put back: " + again.Message); }
+            _on = false;
         }
     }
 
@@ -75,13 +96,15 @@ sealed class SteadyBar
     {
         Game? game = MelvorModLoader.GameAccess.CurrentGame;
         // (another character's skill must not be shown, nor kept alive)
-        if (!ReferenceEquals(game, _game)) { _game = game; _last = null; }
+        if (!ReferenceEquals(game, _game)) { _game = game; _last = null; _uses.Clear(); }
         if (game == null || !Queue.SteadyBar || !Queue.Running)
         {
-            if (_on) Undo();
-            _on = false;
+            bool on = _on;
+            _on = _broken = false;
+            if (on) Undo();
             return;
         }
+        if (_broken) return;
         ulong now = Time.GetTicksMsec();
         if (!_on || now - _lookedFor >= 1000)
         {
@@ -95,6 +118,7 @@ sealed class SteadyBar
             if (!GodotObject.IsInstanceValid(footer)) continue;
             CountWholePeriod(footer);
             StayOpen(footer);
+            TimeLeft(footer);
             KeepLine(footer);
             KeepWidths(footer, now / 1000.0);
         }
@@ -121,18 +145,100 @@ sealed class SteadyBar
     {
         if (!footer.IsVisibleInTree()) return;
         foreach (var (owner, name) in s_parts)
-            if ((owner == "" ? footer : Part(footer, owner)) is { } from && Part(from, name) is Control part && part.IsVisibleInTree()) Keep(part, now);
+            if (Find(footer, owner, name) is { } part && part.IsVisibleInTree())
+            {
+                Room room = Measure(part, now);
+                float width = Math.Max(room.Before.X, room.Most);
+                if (Math.Abs(part.CustomMinimumSize.X - width) >= 1) part.CustomMinimumSize = new Vector2(width, part.CustomMinimumSize.Y);
+            }
+        foreach (var (owner, name) in s_hiding)
+            if (Find(footer, owner, name) is { } part && part.GetParent() is HBoxContainer row) KeepPlace(part, row, now);
     }
 
-    void Keep(Control part, double now)
+    Control? Find(TrackerComponentFooterView footer, string owner, string name) =>
+        (owner == "" ? footer : Part(footer, owner)) is { } from ? Part(from, name) as Control : null;
+
+    Room Measure(Control part, double now)
     {
-        if (!_rooms.TryGetValue(part, out Room? room)) _rooms[part] = room = new Room { Before = part.CustomMinimumSize, Needed = now };
+        if (!_rooms.TryGetValue(part, out Room? room)) _rooms[part] = room = new Room { Before = part.CustomMinimumSize, Since = now };
+        if (now - room.Since > KeepRoom) (room.WidthBefore, room.Width, room.Since) = (room.Width, 0, now);
         // (what the content needs, without the room given here)
-        float needs = MathF.Ceiling(part.GetMinimumSize().X / RoomStep) * RoomStep;
-        if (needs >= room.Width || now - room.Needed > KeepRoom) { room.Width = needs; room.Needed = now; }
-        float width = Math.Max(room.Before.X, room.Width);
-        if (Math.Abs(part.CustomMinimumSize.X - width) >= 1) part.CustomMinimumSize = new Vector2(width, part.CustomMinimumSize.Y);
+        if (part.Visible) room.Width = Math.Max(room.Width, MathF.Ceiling(part.GetMinimumSize().X / RoomStep) * RoomStep);
+        return room;
     }
+
+    void KeepPlace(Control part, HBoxContainer row, double now)
+    {
+        Room room = Measure(part, now);
+        float width = part.Visible ? 0 : room.Most;
+        if (width > 0 && room.Spacer == null)
+        {
+            room.Spacer = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+            row.AddChild(room.Spacer);
+            row.MoveChild(room.Spacer, part.GetIndex() + 1);
+        }
+        if (room.Spacer == null || !GodotObject.IsInstanceValid(room.Spacer)) return;
+        room.Spacer.CustomMinimumSize = new Vector2(Math.Max(room.Before.X, width), 0);
+        room.Spacer.Visible = width > 0;
+    }
+
+    /// <summary>
+    /// The time until something runs out, for what the current action uses. Over the whole period the game also counts
+    /// what only earlier steps used: once that is gone its time is 0, which empties the line.
+    /// </summary>
+    void TimeLeft(TrackerComponentFooterView footer)
+    {
+        if (Part(footer, "BankView") is not TrackerBankView { ShowCurrentOnly: false } bank || s_write == null
+            || Part(bank, "Tracker") is not TrackerComponent { IsPassive: false } tracker || Part(bank, "Period") is not IReadOnlyTrackerPeriod period) return;
+        if (tracker.ActionDescription is { } now) _action = now;
+        if (_action == null || ReferenceEquals(_written.Action, _action) && Part(bank, "TimeUntilDepleted") is double shown && shown == _written.Hours) return;
+
+        HashSet<object>? uses = null;
+        if (tracker.ActionDescription is { } action && tracker.GetSampleRangeForDescription(action, period) is { Min: >= 0 } range)
+        {
+            var found = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            foreach (var (item, samples) in period.Items) if (Sum(i => samples[i], range) < 0) found.Add(item);
+            foreach (var (item, samples) in period.Equipables) if (Sum(i => samples[i], range) < 0) found.Add(item);
+            foreach (var (currency, samples) in period.Currencies) if (Sum(i => samples[i], range) < 0) found.Add(currency);
+            if (found.Count > 0) _uses[action] = found;
+        }
+        _uses.TryGetValue(_action, out uses);
+
+        double hours = double.MaxValue;
+        Item? first = null;
+        Currency? money = null;
+        double span = period.Items.RecordedCount * period.SamplePeriod / 3600000.0;
+        if (uses != null && span > 0)
+        {
+            TrackableInventory? inventory = tracker.TrackedInventories.FirstOrDefault();
+            TrackableWallet? wallet = tracker.TrackedWallets.FirstOrDefault();
+            void Take(double total, double left, Item? item, Currency? currency)
+            {
+                if (total >= 0 || left * span / -total >= hours) return;
+                (hours, first, money) = (left * span / -total, item, currency);
+            }
+            foreach (var (item, samples) in period.Items) if (uses.Contains(item)) Take(samples.Total, inventory?.GetQuantity(item) ?? 0, item, null);
+            foreach (var (item, samples) in period.Equipables) if (uses.Contains(item)) Take(samples.Total, tracker.GetEquipableQuantity(item), item, null);
+            foreach (var (currency, samples) in period.Currencies) if (uses.Contains(currency)) Take(samples.Total, wallet?.GetQuantity(currency) ?? 0, null, currency);
+        }
+        Set(bank, "TimeUntilDepleted", hours);
+        Set(bank, "ItemBeingDepleted", first);
+        Set(bank, "CurrencyBeingDepleted", money);
+        s_write.Invoke(bank, null);
+        if (TimeLine(footer) is { } line) line.Visible = hours < double.MaxValue;
+        _written = (_action, hours);
+    }
+
+    static double Sum(Func<int, double> sample, (int Min, int Max) range)
+    {
+        double sum = 0;
+        for (int i = range.Min; i < range.Max; i++) sum += sample(i);
+        return sum;
+    }
+
+    static readonly MethodInfo? s_write = typeof(TrackerBankView).GetMethod("UpdateDepletionLabelText", All, Type.EmptyTypes);
+
+    static void Set(object on, string name, object? value) => typeof(TrackerBankView).GetProperty(name, All)?.SetValue(on, value);
 
     /// <summary>Switches the game's "current only" off, once per footer: the player can still switch it on again.</summary>
     void CountWholePeriod(TrackerComponentFooterView footer)
@@ -155,7 +261,10 @@ sealed class SteadyBar
     void Undo()
     {
         foreach (var (part, room) in _rooms)
-            if (GodotObject.IsInstanceValid(part)) part.CustomMinimumSize = new Vector2(room.Before.X, part.CustomMinimumSize.Y);
+        {
+            if (GodotObject.IsInstanceValid(part) && room.Spacer == null) part.CustomMinimumSize = new Vector2(room.Before.X, part.CustomMinimumSize.Y);
+            if (room.Spacer != null && GodotObject.IsInstanceValid(room.Spacer)) room.Spacer.QueueFree();
+        }
         _rooms.Clear();
         foreach (TrackerComponentFooterView footer in _footers)
         {
@@ -170,6 +279,7 @@ sealed class SteadyBar
             if (Part(footer, "Tracker") is TrackerComponent { IsPassive: false, IsPaused: true }) footer.Unbind();
         }
         _last = null;
+        (_action, _written) = (null, default);
     }
 
     readonly Dictionary<(Type, string), PropertyInfo?> _properties = new();
