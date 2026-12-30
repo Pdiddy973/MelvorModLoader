@@ -708,7 +708,7 @@ still:
   - It is not started when it would use up what a waiting step needs.
   - Press Stop on it in the game and the queue leaves it alone until you start the queue
     again. If it is a fight and your character dies, it does not walk back in.
-  - "Also when the queue is not running" (a check box under it, off by default): the
+  - "Also when the queue is not running" (a check box next to it, off by default): the
     action then also runs while the queue is paused, finished or not used at all,
     whenever your character does nothing. Press Stop on it (or on anything else) and it
     waits until you start something yourself; when that ends, it comes back. It waits a

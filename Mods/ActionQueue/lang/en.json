@@ -634,7 +634,7 @@
   "window.how_many_keep_bank_sells": "How many to keep in the bank: 0 sells all of them.",
   "window.i_get_many_more_item": "I get this many more of an item",
   "window.idle_action": "Idle action: {state}",
-  "window.idle_action_above_also_runs": "ON: the idle action above also runs while the queue is paused, finished or not used at all,\nwhenever your character does nothing. Press Stop on it in the game and it waits until you start something yourself.\nOFF: it only runs while the queue runs and after the queue has finished.",
+  "window.idle_action_above_also_runs": "ON: this action also runs while the queue is paused, finished or not used at all,\nwhenever your character does nothing. Press Stop on it in the game and it waits until you start something yourself.\nOFF: it only runs while the queue runs and after the queue has finished.",
   "window.if.as": "as",
   "window.if.currency": "the wallet holds at least",
   "window.if.item": "the bank holds at least",

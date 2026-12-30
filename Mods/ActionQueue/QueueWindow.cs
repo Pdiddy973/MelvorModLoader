@@ -629,6 +629,25 @@ public sealed partial class QueueWindow
         _table.AddChild(_innerMenu);
         body.AddChild(_table);
 
+        // -- the tick boxes, side by side, as many in a line as the window's width has room for.
+        HFlowContainer optionRow = SideBySideRow(10);
+        _gameCreate.TooltipText = Lang.T("window.smithing_crafting_fletching_runecrafting_beastcrafting", "ON: on the Smithing, Crafting, Fletching, Runecrafting, Beastcrafting, Cooking and Herblore pages,\nthe game's Create button (it then reads \"Add to queue\") puts the recipe at the end of the queue, with the\nstop option you chose there. With nothing left in the queue, it starts the recipe through the queue.\nThe \"+ Queue\" button in its right end always adds to the queue, even when you lack the materials yet.");
+        _gameCreate.Toggled += on => { if (!_syncing) Queue.SetGameCreate(on); };
+        optionRow.AddChild(_gameCreate);
+        // "Remove finished" (0.20.0) sits at the right of the "Queue options" row, under the list (0.25.3).
+        _removeDone = MakeButton(Lang.T("window.remove_finished", "Remove finished"), RemoveFinished);
+        _removeDone.TooltipText = Lang.T("window.remove_finished.tip", "Takes out the steps that are over: done, skipped or not taken. A step that runs or waits stays.\nWith \"Repeat the queue\" on, a finished step only waits for the next round, so it stays\n(in lanes, only the lanes that run once are cleared).");
+        _removeDone.Disabled = true;
+        _optionsBox.AddChild(optionRow);
+        _queueButton.TooltipText = Lang.T("window.show_queue_button.tip", "ON: the recipe pages show \"+ Queue\" in the right end of the game's Create button.\nOFF: the button is hidden. Steps can still be added in this window, or with Create\nwhen \"The game's Create button adds to the queue\" is ticked.");
+        _queueButton.Toggled += on => { if (!_syncing) Queue.SetHideQueueButton(!on); };
+        optionRow.AddChild(_queueButton);
+        _finishBrew.TooltipText = Lang.T("window.finish_brew.tip", "One Herblore brew fills 10 bottles.\nON: a step whose goal is reached in the middle of the bottling fills the rest of that brew first. That is up to 9 more bottles,\nand each of them uses its ingredients as usual.\nOFF: the step ends as soon as its goal is reached, and the rest of the brew is lost.\nThe game's Stop button, and a goal like \"only this many are left\", still end it at once.");
+        _finishBrew.Toggled += on => { if (!_syncing) Queue.SetFinishBrew(on); };
+        optionRow.AddChild(_finishBrew);
+        _steadyBar.TooltipText = Lang.T("window.steady_bar.tip", "For loops and short steps.\nON: while the queue runs, the game's bottom bar (items and XP per hour, time left) stays open between two steps,\nits parts keep their place, and its rates cover the whole tracking period chosen in the bar, not only the current action.\nOFF: the bar starts over with each step, as the game does it.");
+        _steadyBar.Toggled += on => { if (!_syncing) Queue.SetSteadyBar(on); };
+        optionRow.AddChild(_steadyBar);
         // -- the idle action
         var idleRow = new HBoxContainer();
         idleRow.AddThemeConstantOverride("separation", 10);
@@ -646,32 +665,16 @@ public sealed partial class QueueWindow
         Button idleNow = MakeButton(Lang.T("window.use_my_current_action", "Use my current action"), UseCurrentForIdle);
         idleNow.TooltipText = Lang.T("window.uses_skill_action_your_character", "Uses the skill and the action your character is performing right now.");
         idleRow.AddChild(idleNow);
-        _optionsBox.AddChild(idleRow);
-        var optionRow = new HBoxContainer();
-        optionRow.AddThemeConstantOverride("separation", 24);
-        _idleAlways.TooltipText = Lang.T("window.idle_action_above_also_runs", "ON: the idle action above also runs while the queue is paused, finished or not used at all,\nwhenever your character does nothing. Press Stop on it in the game and it waits until you start something yourself.\nOFF: it only runs while the queue runs and after the queue has finished.");
+        // (what belongs to the idle action stands beside it, or below it in a narrow window)
+        HFlowContainer idleLine = SideBySideRow(10);
+        idleLine.AddChild(idleRow);
+        _idleAlways.TooltipText = Lang.T("window.idle_action_above_also_runs", "ON: this action also runs while the queue is paused, finished or not used at all,\nwhenever your character does nothing. Press Stop on it in the game and it waits until you start something yourself.\nOFF: it only runs while the queue runs and after the queue has finished.");
         _idleAlways.Toggled += on => { if (!_syncing) Queue.SetIdleAlways(on); };
-        optionRow.AddChild(_idleAlways);
-        _gameCreate.TooltipText = Lang.T("window.smithing_crafting_fletching_runecrafting_beastcrafting", "ON: on the Smithing, Crafting, Fletching, Runecrafting, Beastcrafting, Cooking and Herblore pages,\nthe game's Create button (it then reads \"Add to queue\") puts the recipe at the end of the queue, with the\nstop option you chose there. With nothing left in the queue, it starts the recipe through the queue.\nThe \"+ Queue\" button in its right end always adds to the queue, even when you lack the materials yet.");
-        _gameCreate.Toggled += on => { if (!_syncing) Queue.SetGameCreate(on); };
-        optionRow.AddChild(_gameCreate);
-        // "Remove finished" (0.20.0) sits at the right of the "Queue options" row, under the list (0.25.3).
-        _removeDone = MakeButton(Lang.T("window.remove_finished", "Remove finished"), RemoveFinished);
-        _removeDone.TooltipText = Lang.T("window.remove_finished.tip", "Takes out the steps that are over: done, skipped or not taken. A step that runs or waits stays.\nWith \"Repeat the queue\" on, a finished step only waits for the next round, so it stays\n(in lanes, only the lanes that run once are cleared).");
-        _removeDone.Disabled = true;
-        _optionsBox.AddChild(optionRow);
-        _queueButton.TooltipText = Lang.T("window.show_queue_button.tip", "ON: the recipe pages show \"+ Queue\" in the right end of the game's Create button.\nOFF: the button is hidden. Steps can still be added in this window, or with Create\nwhen \"The game's Create button adds to the queue\" is ticked.");
-        _queueButton.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
-        _queueButton.Toggled += on => { if (!_syncing) Queue.SetHideQueueButton(!on); };
-        _optionsBox.AddChild(_queueButton);
-        _finishBrew.TooltipText = Lang.T("window.finish_brew.tip", "One Herblore brew fills 10 bottles.\nON: a step whose goal is reached in the middle of the bottling fills the rest of that brew first. That is up to 9 more bottles,\nand each of them uses its ingredients as usual.\nOFF: the step ends as soon as its goal is reached, and the rest of the brew is lost.\nThe game's Stop button, and a goal like \"only this many are left\", still end it at once.");
-        _finishBrew.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
-        _finishBrew.Toggled += on => { if (!_syncing) Queue.SetFinishBrew(on); };
-        _optionsBox.AddChild(_finishBrew);
-        _steadyBar.TooltipText = Lang.T("window.steady_bar.tip", "For loops and short steps.\nON: while the queue runs, the game's bottom bar (items and XP per hour, time left) stays open between two steps,\nits parts keep their place, and its rates cover the whole tracking period chosen in the bar, not only the current action.\nOFF: the bar starts over with each step, as the game does it.");
-        _steadyBar.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
-        _steadyBar.Toggled += on => { if (!_syncing) Queue.SetSteadyBar(on); };
-        _optionsBox.AddChild(_steadyBar);
+        idleLine.AddChild(_idleAlways);
+        _optionsBox.AddChild(idleLine);
+        void StretchIdle() => idleRow.SizeFlagsHorizontal = _idleTarget.Control.Visible ? Control.SizeFlags.ExpandFill : Control.SizeFlags.ShrinkBegin;
+        _idleTarget.Control.VisibilityChanged += StretchIdle;
+        StretchIdle();
         _idleState.Visible = false;
         _optionsBox.AddChild(_idleState);
 
@@ -787,8 +790,14 @@ public sealed partial class QueueWindow
             if (Queue.StopWhen is { } g) Say(StopSaid(g));
         };
         stopRow.AddChild(_stopTiming);
-        _optionsBox.AddChild(stopRow);
+        // (the stop and what comes after it: side by side too; a mastery task's long list still takes the whole line)
+        HFlowContainer endRow = SideBySideRow(24);
+        endRow.AddChild(stopRow);
+        _optionsBox.AddChild(endRow);
+        void Stretch() => stopRow.SizeFlagsHorizontal = _stopTask.Control.Visible ? Control.SizeFlags.ExpandFill : Control.SizeFlags.ShrinkBegin;
+        _stopTask.Control.VisibilityChanged += Stretch;
         StopKindShown(fresh: false);
+        Stretch();
 
         // -- what comes after the queue (0.13.0, by madmousepad)
         var thenRow = new HBoxContainer();
@@ -800,7 +809,7 @@ public sealed partial class QueueWindow
         _thenPick.TooltipText = thenLabel.TooltipText;
         _thenPick.ItemSelected += i => { if (!_syncing) PickThen((int)i); };
         thenRow.AddChild(_thenPick);
-        _optionsBox.AddChild(thenRow);
+        endRow.AddChild(thenRow);
         PaintOptions();
 
         // ---- footer
@@ -4180,6 +4189,15 @@ public sealed partial class QueueWindow
     }
 
 
+
+    /// <summary>A row that goes on in the next line when the window is too narrow for all of it.</summary>
+    static HFlowContainer SideBySideRow(int gap)
+    {
+        var row = new HFlowContainer();
+        row.AddThemeConstantOverride("h_separation", gap);
+        row.AddThemeConstantOverride("v_separation", 8);
+        return row;
+    }
 
     /// <summary>"Queue options" (0.25.3): open or closed, and one line saying what is set in it.</summary>
     void PaintOptions()
