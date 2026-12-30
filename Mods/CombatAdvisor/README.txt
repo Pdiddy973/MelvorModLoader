@@ -1,4 +1,4 @@
-COMBAT ADVISOR 0.1.3  -  for Melvor Idle 2 (requires Melvor Mod Loader)
+COMBAT ADVISOR 0.1.4  -  for Melvor Idle 2 (requires Melvor Mod Loader)
 =======================================================================
 
 Before you fight: is it safe to leave running, how fast you kill each monster, and
@@ -61,6 +61,9 @@ other cards go on as normal. Please send MelvorModLoader.log from the game folde
 (it names the monster and the reason) so it can be fixed.
 
 CHANGES
+0.1.4  The 0.1.3 download on Nexus was an earlier build by mistake. It had the prayer
+       and potion fix, but not the food fix or the one for bonuses with a condition.
+       This version has all of them.
 0.1.3  Fixed: after switching from one prayer or potion to another, the cards and the
        window kept showing the numbers of the old one. Reported by TKing1517 on Nexus.
        Fixed: with your food run out (still selected), a monster could stay SAFE. It now
