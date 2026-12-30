@@ -21,7 +21,9 @@ public sealed partial class QueueWindow
         Lang.T("window.has_used_up_many_item", "it has used up this many of an item"), Lang.T("window.node_unlocks_constellation_earned", "node unlocks of this constellation are earned"),
         Lang.T("window.astrology_event_has_been_seen", "an astrology event has been seen this many times"), Lang.T("window.mastery_task_complete", "a mastery task is complete"), Lang.T("window.food_runs_out", "the food runs out"),
         Lang.T("window.tool_runs_out", "a toolbelt item runs out"),
-    }.Select((name, i) => ((Until)i, name)).Append((Until.Currency, Lang.T("window.currency_goal", "I have this much currency"))).ToArray();
+    }.Select((name, i) => ((Until)i, name)).Append((Until.Currency, Lang.T("window.currency_goal", "I have this much currency")))
+        .Append((Until.ToolAtLeast, Lang.T("window.tool_goal", "the toolbelt holds this many of an item")))
+        .Append((Until.ToolBelow, Lang.T("window.tool_below_goal", "the toolbelt holds fewer than this many"))).ToArray();
 
     /// <summary>One theme for the window and for the popups of its pick lists (a popup is a window of its own).</summary>
     static readonly Theme s_theme = Style.Build();
@@ -48,6 +50,8 @@ public sealed partial class QueueWindow
     readonly PickList<Item> _ifItem = new(Lang.T("window.choose_item", "Choose an item"), s_theme);
     /// <summary>The second item of an "only if" that compares two (0.20.0), and the word before it ("than" / "as").</summary>
     readonly PickList<Item> _ifThan = new(Lang.T("window.choose_item", "Choose an item"), s_theme);
+    /// <summary>"Only if" the toolbelt holds that many: every skill's toolbelt items that get used up.</summary>
+    readonly PickList<Item> _ifTool = new(Lang.T("window.choose_toolbelt_item", "Choose a toolbelt item"), s_theme);
     Label _ifThanWord = null!;
     readonly OptionButton _ifCurrency = new() { CustomMinimumSize = new Vector2(170, 0) };
     Label _ifNow = null!;
@@ -106,10 +110,10 @@ public sealed partial class QueueWindow
     readonly OptionButton _currencyPick = new() { CustomMinimumSize = new Vector2(170, 0) };
     /// <summary>Each skill's toolbelt items that get used up, by entity id (made when the window meets a character).</summary>
     Dictionary<string, List<Item>> _usedUp = new();
-    /// <summary>The skill the toolbelt item lists were last made for ("" after the window opened again: made afresh).</summary>
-    string _toolsFor = "";
-    /// <summary>The skill they were made for, also across a reopened window (a step being edited keeps its item then).</summary>
-    string _toolsSkill = "";
+    /// <summary>What a goal's toolbelt item list was last made for: the skill, every skill's items or its own, what the recipe
+    /// makes; Stale once the window opened again (made afresh, and a step being edited keeps its item).</summary>
+    sealed record ToolsFor(string Entity, bool Counts, string? Makes, bool Stale);
+    readonly Dictionary<PickList<Item>, ToolsFor> _toolsFor = new();
     readonly Tree _table;
     Button _runFrom = null!;
     Button _editButton = null!, _removeButton = null!;
@@ -377,6 +381,7 @@ public sealed partial class QueueWindow
             ShowMode();
             FillEvents();
             FillTasks();
+            FillTools();
             CapNodes(_amount, _nodePick, Kind);
             foreach (GoalRow r in _ors) CapNodes(r.Amount, r.Node, r.Kind);
             DefaultGoal(skillChanged: false);
@@ -437,7 +442,6 @@ public sealed partial class QueueWindow
         {
             tools.Control.CustomMinimumSize = new Vector2(300, 0);
             tools.HintWidth = 140;   // ("25 in the toolbelt" stays readable)
-            tools.Control.TooltipText = Lang.T("window.toolbelt_goal_tip", "A potion, oven mitts or another toolbelt item this skill uses up. The step is over once none of it is left in the toolbelt\n(the game takes the last one out of its slot). The ones in the toolbelt now come first.");
         }
         until.AddChild(_toolPick.Control);
         until.AddChild(_currencyPick);
@@ -527,9 +531,11 @@ public sealed partial class QueueWindow
         _ifKind.AddItem(Lang.T("window.if.item_fewer", "the bank holds fewer"), (int)Until.ItemFewer);
         _ifKind.AddItem(Lang.T("window.if.item_as_many", "the bank holds at least as many"), (int)Until.ItemAsMany);
         _ifKind.AddItem(Lang.T("window.if.currency", "the wallet holds at least"), (int)Until.Currency);
+        _ifKind.AddItem(Lang.T("window.if.tool", "the toolbelt holds at least"), (int)Until.ToolAtLeast);
+        _ifKind.AddItem(Lang.T("window.if.tool_below", "the toolbelt holds fewer than"), (int)Until.ToolBelow);
         _ifKind.TooltipText = Lang.T("window.if.kind_tip", "\"fewer ... than\" and \"at least as many ... as\" compare two items in the bank. As a pair they take turns:\nmake Air Runes only if the bank holds fewer Air Runes than Earth Runes, and Earth Runes only if it holds\nat least as many Air Runes as Earth Runes. On a tie the second one is taken.");
         _ifKind.Select(0);
-        _ifKind.ItemSelected += _ => IfShown();
+        _ifKind.ItemSelected += _ => { SuggestIfTool(); IfShown(); };
         _ifRow.AddChild(_ifKind);
         _ifAmount.ValueChanged += _ => PaintIfNow();
         _ifRow.AddChild(_ifAmount);
@@ -539,6 +545,11 @@ public sealed partial class QueueWindow
         _ifItem.Control.TooltipText = Lang.T("window.click_type_search", "Click and type to search.");
         _ifItem.Picked += _ => PaintIfNow();
         _ifRow.AddChild(_ifItem.Control);
+        _ifTool.Control.CustomMinimumSize = new Vector2(280, 0);
+        _ifTool.HintWidth = 140;   // ("25 in the toolbelt" stays readable)
+        _ifTool.Control.TooltipText = Lang.T("window.if.tool_tip", "Any toolbelt item: a potion, oven mitts, a utility, a tool. What counts is how many are in the toolbelt,\nnot in the bank. E.g. make Farming potions only if the toolbelt holds fewer than 50, then put them in it.");
+        _ifTool.Picked += _ => PaintIfNow();
+        _ifRow.AddChild(_ifTool.Control);
         _ifThanWord = Style.Label(Lang.T("window.if.than", "than"), Style.Muted);
         _ifRow.AddChild(_ifThanWord);
         _ifThan.Control.CustomMinimumSize = new Vector2(210, 0);
@@ -975,12 +986,13 @@ public sealed partial class QueueWindow
     {
         bool on = _ifBox.ButtonPressed;
         Until kind = IfKind;
-        bool level = Queue.IfIsLevel(kind), relative = Queue.IfIsRelative(kind), currency = kind == Until.Currency;
+        bool level = Queue.IfIsLevel(kind), relative = Queue.IfIsRelative(kind), currency = kind == Until.Currency, tool = Queue.IfIsTool(kind);
         _ifKind.Visible = _ifNow.Visible = on;
         _ifAmount.Visible = on && !relative;
         _ifLevel.Visible = on && level;
         _ifCurrency.Visible = on && currency;
-        _ifItem.Control.Visible = on && !level && !currency;
+        _ifItem.Control.Visible = on && !level && !currency && !tool;
+        _ifTool.Control.Visible = on && tool;
         _ifItem.Control.CustomMinimumSize = new Vector2(relative ? 210 : 280, 0);
         _ifThanWord.Visible = _ifThan.Control.Visible = on && relative;
         _ifThanWord.Text = kind == Until.ItemAsMany ? Lang.T("window.if.as", "as") : Lang.T("window.if.than", "than");
@@ -991,7 +1003,45 @@ public sealed partial class QueueWindow
     /// <summary>Two items compared, and the same one picked on both sides.</summary>
     bool IfSameItem => _ifBox.ButtonPressed && Queue.IfIsRelative(IfKind) && _ifItem.SelectedKey is { Length: > 0 } a && a == _ifThan.SelectedKey;
 
-    /// <summary>The kind picked in the "only if" list (0.20.0: six of them).</summary>
+    /// <summary>A toolbelt kind just picked, no item yet, and the chosen recipe makes a toolbelt item: that one.</summary>
+    void SuggestIfTool()
+    {
+        if (Queue.IfIsTool(IfKind) && _ifTool.SelectedKey == null && ThenEquipFor() is { IsToolbelt: true } made && _ifTool.Entry(made.TargetId) != null) _ifTool.Select(made.TargetId);
+    }
+
+    /// <summary>
+    /// Every toolbelt item (potions, oven mitts, utilities, tools, gear), under the skill whose toolbelt takes it, with how
+    /// many are in it. Ones that are not used up read 0 or 1 (a tool: "only if the toolbelt holds fewer than 1" = not in it).
+    /// </summary>
+    List<PickEntry<Item>> BeltEntries(Game game)
+    {
+        var entries = new List<PickEntry<Item>>();
+        var bySlot = new Dictionary<ToolbeltSlotType, List<Item>>();
+        // (the game's own list: the window's item list may not be made yet when a goal list is first filled)
+        foreach (Item item in game.Data.GetDataRegistryOutput<Item>().GetAllObjects())
+            if (item.Capabilities.TryGet<ToolbeltCapability>(out var fits))
+            {
+                if (!bySlot.TryGetValue(fits.FitsInSlot, out List<Item>? list)) bySlot[fits.FitsInSlot] = list = new();
+                list.Add(item);
+            }
+        foreach (var belt in Queue.AllToolbelts(game))
+        {
+            string group = Lang.F("window.toolbelt_group", "{skill} toolbelt", ("skill", belt.Entity.DisplayName.Text));
+            IEnumerable<Item> takes;
+            try { takes = belt.Toolbelt.Config.ToolbeltSlots.Select(s => s.FitsType).Distinct().SelectMany(t => bySlot.GetValueOrDefault(t) ?? new List<Item>()); }
+            catch (Exception) { continue; }
+            foreach (Item item in takes)
+            {
+                int on = Math.Max(0, belt.Toolbelt.GetEquippedQuantity(item));
+                entries.Add(new PickEntry<Item>(item.Id, item.DisplayName.GetPluralText(1), item, group, "", item.Icon, null,
+                    on > 0 ? Lang.F("window.toolbelt_on", "{on:N0} in the toolbelt", ("on", on)) : "",
+                    Keywords: item.Capabilities.TryGet<ToolbeltCapability>(out var cap) ? cap.FitsInSlot.DisplayName.Text : ""));
+            }
+        }
+        return entries.OrderBy(e => e.Group, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Text, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>The kind picked in the "only if" list.</summary>
     Until IfKind => _ifKind.GetSelectedId() is int id && id >= 0 ? (Until)id : Until.Level;
 
     /// <summary>The "only if" the row shows, or null (not ticked, or nothing picked yet: <paramref name="ok"/> false then).</summary>
@@ -1011,6 +1061,11 @@ public sealed partial class QueueWindow
         {
             if (!ReadCurrency(_ifCurrency, goal) && _ifKept is { Until: Until.Currency } kept) { goal.Subject = kept.Subject; goal.SubjectName = kept.SubjectName; }   // (not in this game: kept as it was)
         }
+        else if (Queue.IfIsTool(kind))
+        {
+            if (_ifTool.Selected is { } tool) { goal.Subject = tool.Value.Id; goal.SubjectName = tool.Value.DisplayName.GetPluralText(2); }
+            else if (_ifKept is { } kept && Queue.IfIsTool(kept.Until) && _ifTool.SelectedKey == kept.Subject) { goal.Subject = kept.Subject; goal.SubjectName = kept.SubjectName; }   // (not in this game: kept as it was)
+        }
         else
         {
             if (_ifItem.Selected is { } item) { goal.Subject = item.Value.Id; goal.SubjectName = item.Value.DisplayName.GetPluralText(2); }
@@ -1029,6 +1084,19 @@ public sealed partial class QueueWindow
     /// <summary>An edited step's "only if" whose skill or item this game does not have: kept as it was unless another is picked.</summary>
     Goal? _ifKept;
 
+    /// <summary>
+    /// The step an "only if" belongs to, as the form has it now, for what "the bank holds" counts: a loop being edited (its
+    /// steps), or a step whose "put them in the toolbelt as they are made" is ticked (that item counts the toolbelt too).
+    /// </summary>
+    /// (Never null: null would read as the queue's stop, which counts every step's toolbelt.)
+    Step IfWhere()
+    {
+        if (Looping) return _editing is { IsLoop: true } loop ? loop : new Step();
+        if (!_thenEquip.Visible || !_thenEquip.ButtonPressed || ThenEquipFor() is not { IsToolbelt: true }) return new Step();
+        if (_skillPick.Selected < 0 || _skillPick.Selected >= _skills.Count || _target.Selected is not { } chosen) return new Step();
+        return new Step { Entity = _skills[_skillPick.Selected].Entity.Id, TargetId = chosen.Value.Id, Extra = chosen.Value.Extra, ToToolbelt = true };
+    }
+
     /// <summary>Next to the "only if" row: what it reads now and whether that holds ("now 61, not met").</summary>
     void PaintIfNow()
     {
@@ -1041,7 +1109,13 @@ public sealed partial class QueueWindow
             _ifNow.AddThemeColorOverride("font_color", Style.Muted);
             return;
         }
-        (bool known, bool met, long now, long other) = Queue.IfShown(g);
+        if (Queue.ToolLockedNow(g))
+        {
+            _ifNow.Text = _ifNow.TooltipText = Lang.T("window.if.tool_locked", "(cannot go in the toolbelt yet: it would not be taken)");
+            _ifNow.AddThemeColorOverride("font_color", Style.Muted);
+            return;
+        }
+        (bool known, bool met, long now, long other) = Queue.IfShown(g, IfWhere());
         bool relative = Queue.IfIsRelative(g.Until);
         _ifNow.Text = !known ? Lang.T("window.if.not_game", "(not in this game)")
             : relative ? met ? Lang.F("window.if.now_vs_met", "(now {now:N0} vs {other:N0}: met)", ("now", now), ("other", other))
@@ -1055,7 +1129,7 @@ public sealed partial class QueueWindow
     void LoadIf(Step s)
     {
         // A choice this game lacks, shown for a step edited before, does not stay in the row for this one (Gemini, round 2).
-        foreach (PickList<Item> pick in new[] { _ifItem, _ifThan })
+        foreach (PickList<Item> pick in new[] { _ifItem, _ifThan, _ifTool })
             if (pick.Selected == null && pick.SelectedKey != null) pick.Select(null);
         ResetCurrency(_ifCurrency);
         _ifKept = s.If?.Copy();
@@ -1070,6 +1144,7 @@ public sealed partial class QueueWindow
                 else { _ifLevel.Select(-1); _ifLevel.Text = Lang.F("window.not_game_2", "{subjectName} (not in this game)", ("subjectName", Techniques.NameFor(g.Subject, g.SubjectName))); }
             }
             else if (g.Until == Until.Currency) SelectCurrency(_ifCurrency, g);
+            else if (Queue.IfIsTool(g.Until)) { if (!_ifTool.Select(g.Subject)) _ifTool.ShowMissing(g.Subject, g.SubjectName); }
             else
             {
                 if (!_ifItem.Select(g.Subject)) _ifItem.ShowMissing(g.Subject, g.SubjectName);
@@ -1399,7 +1474,7 @@ public sealed partial class QueueWindow
     {
         bool freshGoal = false;
         FillLanguages();   // (a language file may have been put next to the mod meanwhile)
-        _toolsFor = "";    // (the counts in the toolbelt item lists are made again)
+        foreach (var list in _toolsFor.Keys.ToList()) _toolsFor[list] = _toolsFor[list] with { Stale = true };    // (the counts in the toolbelt item lists are made again)
         if (!ReferenceEquals(_game, game))
         {
             _game = game;
@@ -1446,6 +1521,7 @@ public sealed partial class QueueWindow
         _stopItem.SetEntries(itemEntries, _stopItem.SelectedKey);
         _ifItem.SetEntries(itemEntries);   // (no key: a choice this game lacks, kept from an edited step, stays shown)
         _ifThan.SetEntries(itemEntries);
+        _ifTool.SetEntries(BeltEntries(game));
         Rares.Paint(_item, game, itemEntries);
         foreach (GoalRow r in _ors) Rares.Paint(r.Item, game, itemEntries);
         Rares.Paint(_stopItem, game, itemEntries);
@@ -1522,7 +1598,7 @@ public sealed partial class QueueWindow
 
     public void Hide()
     {
-        foreach (var pick in new Action[] { _target.Close, _item.Close, _idleTarget.Close, _planPick.Close, _stopItem.Close, _taskPick.Close, _stopTask.Close, _ifItem.Close, _ifThan.Close }) pick();
+        foreach (var pick in new Action[] { _target.Close, _item.Close, _idleTarget.Close, _planPick.Close, _stopItem.Close, _taskPick.Close, _stopTask.Close, _ifItem.Close, _ifThan.Close, _ifTool.Close }) pick();
         foreach (GoalRow r in _ors) { r.Item.Close(); r.Task.Close(); }
         // closed with the mouse button still down on the title bar, a grip or a column handle: that drag is over
         _dragging = false;
@@ -2429,6 +2505,7 @@ public sealed partial class QueueWindow
         _ifAmount.Value = amount;
         if (Queue.IfIsLevel(kind)) { int at = _levelSkills.IndexOf(subject); _ifLevel.Select(at); }
         else if (kind == Until.Currency) SelectCurrency(_ifCurrency, new Goal { Until = kind, Subject = subject, SubjectName = subject });
+        else if (Queue.IfIsTool(kind)) _ifTool.Select(subject);
         else
         {
             _ifItem.Select(subject);
@@ -2744,7 +2821,7 @@ public sealed partial class QueueWindow
     /// <summary>The goals the chosen skill offers: the astrology ones for Astrology, "the food runs out" for a skill that eats.</summary>
     void FillKinds(OptionButton pick, bool withStops)
     {
-        bool astrology = Astrology, food = HasFood, tool = HasTool;
+        bool astrology = Astrology, food = HasFood, tool = HasTool, belt = _beltKinds = BeltGoalOffered;
         int keep = pick.Selected >= 0 ? pick.GetSelectedId() : -1;
         pick.Clear();
         foreach (var (kind, name) in UntilNames)
@@ -2754,10 +2831,31 @@ public sealed partial class QueueWindow
             if (kind == Until.FoodRunsOut && !food) continue;
             if (kind == Until.ToolRunsOut && !tool) continue;
             if (Looping && !Step.LoopKind(kind)) continue;
+            // (a loop's goal, or an "only if": a step's own items go to the bank, unless it puts them in the toolbelt as made)
+            if (Queue.IfIsTool(kind) && !Looping && !(kind == Until.ToolAtLeast && belt)) continue;
             pick.AddItem(name, (int)kind);
         }
         int index = keep >= 0 ? pick.GetItemIndex(keep) : -1;
         pick.Select(index >= 0 ? index : 0);
+    }
+
+    /// <summary>A plain step whose recipe makes a toolbelt item: "the toolbelt holds this many" of it is offered as its goal.</summary>
+    bool BeltGoalOffered => !Looping && ThenEquipFor() is { IsToolbelt: true };
+
+    /// <summary>Whether the goal lists were last filled with "the toolbelt holds this many" for a step (see BeltGoalOffered).</summary>
+    bool _beltKinds;
+
+    /// <summary>Another recipe: the goal lists gain or lose "the toolbelt holds this many", and a goal that was it changes.</summary>
+    void RefreshBeltKinds()
+    {
+        if (Pseudo || BeltGoalOffered == _beltKinds) return;
+        Until was = Kind;
+        var orsWere = _ors.Select(r => r.Kind).ToList();
+        FillKinds(_untilPick, withStops: true);
+        FillOrKinds();
+        if (Kind != was) UntilChanged();
+        for (int i = 0; i < _ors.Length; i++) if (_ors[i].Kind != orsWere[i]) OrChanged(_ors[i]);
+        FillTools();
     }
 
     void UntilChanged()
@@ -2834,7 +2932,8 @@ public sealed partial class QueueWindow
         var kind = Kind;
         _amount.Visible = kind is not (Until.Stops or Until.Mastery or Until.FoodRunsOut or Until.ToolRunsOut);
         _item.Control.Visible = kind is Until.Item or Until.ItemLeft or Until.Made or Until.Spent;
-        _toolPick.Control.Visible = kind == Until.ToolRunsOut;
+        _toolPick.Control.Visible = kind == Until.ToolRunsOut || Queue.IfIsTool(kind);
+        _toolPick.Control.TooltipText = ToolTip(kind);
         _currencyPick.Visible = kind == Until.Currency;
         _amount.MinValue = kind == Until.ItemLeft ? 0 : 1;
         if (kind == Until.ItemLeft && _lastKind != Until.ItemLeft)
@@ -2854,6 +2953,8 @@ public sealed partial class QueueWindow
         if (kind is Until.Nodes or Until.Event && _lastKind is not (Until.Nodes or Until.Event) && _amount.Value > 99) _amount.Value = kind == Until.Event ? 1 : 5;
         // (0.25.3) minutes start at half an hour, not at the 1000 another goal had
         if (kind == Until.Minutes && _lastKind != Until.Minutes && _amount.Value >= 1000) _amount.Value = 30;
+        // (a potion slot is topped up by the dozen, not by the 1000 another goal had)
+        if (Queue.IfIsTool(kind) && !Queue.IfIsTool(_lastKind) && _amount.Value >= 1000) _amount.Value = 50;
         _lastKind = kind;
         _levelPick.Visible = kind == Until.Level;
         _nodePick.Visible = kind == Until.Nodes;
@@ -2889,6 +2990,12 @@ public sealed partial class QueueWindow
         FillTools();
     }
 
+    string ToolTip(Until kind) => Queue.IfIsTool(kind) && !Looping
+        ? Lang.T("window.tool_step_tip", "What this step makes: it stops once the toolbelt holds this many, with \"put them in the toolbelt as they are made\" ticked.\nOnly what is in the toolbelt counts. An \"only if\" decides whether it starts; this goal decides where it stops.")
+        : Queue.IfIsTool(kind)
+        ? Lang.T("window.tool_loop_tip", "Any toolbelt item of any skill: a potion, oven mitts, a utility, a tool. Only what is in the toolbelt counts, so the loop\nmust put it in: e.g. make 10 Farming potions with \"put them in the Farming toolbelt as they are made\" ticked.")
+        : Lang.T("window.toolbelt_goal_tip", "A potion, oven mitts or another toolbelt item this skill uses up. The step is over once none of it is left in the toolbelt\n(the game takes the last one out of its slot). The ones in the toolbelt now come first.");
+
     void FillOrKinds()
     {
         foreach (GoalRow r in _ors) FillKinds(r.Pick, withStops: false);
@@ -2900,7 +3007,8 @@ public sealed partial class QueueWindow
     {
         var kind = r.Kind;
         r.Amount.Visible = kind is not (Until.Stops or Until.Mastery or Until.FoodRunsOut or Until.ToolRunsOut);
-        r.Tool.Control.Visible = kind == Until.ToolRunsOut;
+        r.Tool.Control.Visible = kind == Until.ToolRunsOut || Queue.IfIsTool(kind);
+        r.Tool.Control.TooltipText = ToolTip(kind);
         r.Currency.Visible = kind == Until.Currency;
         r.Item.Control.Visible = kind is Until.Item or Until.ItemLeft or Until.Made or Until.Spent;
         r.Level.Visible = kind == Until.Level;
@@ -2996,19 +3104,46 @@ public sealed partial class QueueWindow
     public bool ChooseTask(string id, bool or = false) => (or ? _orTask : _taskPick).Select(id);
 
     /// <summary>
-    /// The toolbelt items the chosen skill uses up (potions, oven mitts, utilities), in every toolbelt item list: the ones
-    /// in its toolbelt now first (the first of them is picked), then the rest by slot. Made only while a goal is "a
-    /// toolbelt item runs out", and only again for another skill or once the window was opened again; a list made again
-    /// keeps the player's choice.
+    /// The toolbelt item lists of the goals. "A toolbelt item runs out": the items the chosen skill uses up, the ones in its
+    /// toolbelt now first (the first of them is picked), then the rest by slot. "The toolbelt holds ...": every skill's (a
+    /// Herblore step makes them for another one), what the chosen recipe makes picked. A list is only made while its goal
+    /// needs it, and only again for another skill, kind or recipe or once the window was opened again; a list made again for
+    /// the same skill keeps the player's choice.
     /// </summary>
     void FillTools()
     {
-        if (Pseudo || _game == null || !(Kind == Until.ToolRunsOut || OrRows.Any(r => r.Kind == Until.ToolRunsOut))) return;
+        if (Pseudo || _game == null) return;
+        FillTool(_toolPick, Kind);
+        foreach (GoalRow r in OrRows) FillTool(r.Tool, r.Kind);
+    }
+
+    void FillTool(PickList<Item> list, Until kind)
+    {
+        bool counts = Queue.IfIsTool(kind);
+        if (_game == null || !counts && kind != Until.ToolRunsOut) return;
         string entity = _skillPick.Selected >= 0 && _skillPick.Selected < _skills.Count ? _skills[_skillPick.Selected].Entity.Id : "";
-        if (entity == _toolsFor) return;
-        _toolsFor = entity;
-        ToolbeltComponent? toolbelt = Queue.ToolbeltOfSkill(_game, entity);
-        GamesByMalcs.Melvor2.Entities.Bank.BankEntity? bank = _game.Entities.TryGetObjectById("MelvorBase:Bank", out GameEntity? b) ? b as GamesByMalcs.Melvor2.Entities.Bank.BankEntity : null;
+        string? makes = counts && ThenEquipFor() is { IsToolbelt: true } made ? made.TargetId : null;
+        var was = _toolsFor.GetValueOrDefault(list);
+        if (was is { Stale: false } && was.Entity == entity && was.Counts == counts && was.Makes == makes) return;
+        _toolsFor[list] = new ToolsFor(entity, counts, makes, false);
+        List<PickEntry<Item>> entries = counts ? BeltEntries(_game) : SkillToolEntries(_game, entity);
+        // (the item picked by itself for one recipe gives way to the next recipe's)
+        bool same = was != null && was.Entity == entity && !(was.Counts && counts && was.Makes != makes && list.SelectedKey == was.Makes);
+        string? first = counts ? (makes != null && entries.Any(e => e.Key == makes) ? makes : null) : entries.FirstOrDefault()?.Key;
+        string? had = list.SelectedKey, hadText = list.ButtonText;
+        string? keep = same && had != null && entries.Any(e => e.Key == had) ? had : null;
+        if (keep == null && first == null) list.Select(null);   // (nothing to suggest: the player picks)
+        list.SetEntries(entries, keep ?? first);
+        // A step being edited whose item this game does not have stays shown as missing (the window opened again
+        // meanwhile): saving then asks for a choice instead of quietly taking the list's first item.
+        if (same && _editing != null && had != null && keep == null) list.ShowMissing(had, hadText);
+    }
+
+    /// <summary>The toolbelt items one skill uses up: the ones in its toolbelt now first, then the rest by slot.</summary>
+    List<PickEntry<Item>> SkillToolEntries(Game game, string entity)
+    {
+        ToolbeltComponent? toolbelt = Queue.ToolbeltOfSkill(game, entity);
+        GamesByMalcs.Melvor2.Entities.Bank.BankEntity? bank = game.Entities.TryGetObjectById("MelvorBase:Bank", out GameEntity? b) ? b as GamesByMalcs.Melvor2.Entities.Bank.BankEntity : null;
         string inNow = Lang.T("window.toolbelt_in_it_now", "In the toolbelt now");
         var entries = new List<PickEntry<Item>>();
         foreach (Item item in _usedUp.GetValueOrDefault(entity) ?? new List<Item>())
@@ -3019,19 +3154,7 @@ public sealed partial class QueueWindow
                 on > 0 ? Lang.F("window.toolbelt_on", "{on:N0} in the toolbelt", ("on", on)) : have > 0 ? Lang.F("window.bank", "{owned:N0} in bank", ("owned", have)) : "",
                 Muted: on <= 0 && have <= 0, Keywords: slot));
         }
-        entries = entries.OrderBy(e => e.Group == inNow ? 0 : 1).ThenBy(e => e.Group, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Text, StringComparer.OrdinalIgnoreCase).ToList();
-        string? first = entries.FirstOrDefault(e => e.Group == inNow)?.Key ?? entries.FirstOrDefault()?.Key;
-        bool same = entity == _toolsSkill;
-        _toolsSkill = entity;
-        foreach (PickList<Item> list in _ors.Select(r => r.Tool).Prepend(_toolPick))
-        {
-            string? had = list.SelectedKey, hadText = list.ButtonText;
-            string? keep = same && had != null && entries.Any(e => e.Key == had) ? had : null;
-            list.SetEntries(entries, keep ?? first);
-            // A step being edited whose item this game does not have stays shown as missing (the window opened again
-            // meanwhile): saving then asks for a choice instead of quietly taking the list's first item.
-            if (same && _editing != null && had != null && keep == null) list.ShowMissing(had, hadText);
-        }
+        return entries.OrderBy(e => e.Group == inNow ? 0 : 1).ThenBy(e => e.Group, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Text, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>For tests: the toolbelt item lists' keys (the step's own row, or the first "or" row) and picking one.</summary>
@@ -3308,6 +3431,12 @@ public sealed partial class QueueWindow
             goal.SubjectName = used.Value.DisplayName.GetPluralText(1);
             goal.Amount = 0;
         }
+        else if (Queue.IfIsTool(kind))
+        {
+            if (tool.Selected is not { } held) { Say(Lang.T("window.pick_toolbelt_item_first", "Pick the toolbelt item first.")); return false; }
+            goal.Subject = held.Value.Id;
+            goal.SubjectName = held.Value.DisplayName.GetPluralText(2);
+        }
         else if (kind == Until.Currency && !ReadCurrency(currency, goal)) { Say(Lang.T("window.pick_currency_first", "Pick the currency first.")); return false; }
         return true;
     }
@@ -3478,6 +3607,18 @@ public sealed partial class QueueWindow
             step.Name += $" ({_fishBaitPick.GetItemText(_fishBaitPick.Selected)})";
         }
         if (!ReadGoals(step)) return;
+        // "put them in the toolbelt as they are made": the step's own setting (an Equip step only for gear and bait)
+        if (_thenEquip.Visible && ThenEquipFor() is { IsToolbelt: true }) step.ToToolbelt = _thenEquip.ButtonPressed ? true : null;
+        // "Until the toolbelt holds N": only for what the step itself puts in the toolbelt (it would be skipped when its turn comes)
+        // (every such goal: one for another item, even as an "or" goal, would skip the whole step)
+        if (step.Others.Prepend<IGoal>(step).Where(g => g.Until == Until.ToolAtLeast).ToList() is { Count: > 0 } toolGoals
+            && (step.ToToolbelt != true || ThenEquipFor() is not { IsToolbelt: true } made || toolGoals.Any(g => g.Subject != made.TargetId)))
+        {
+            Say(step.ToToolbelt != true
+                ? Lang.T("window.tool_goal_needs_belt", "\"The toolbelt holds this many\" counts only what is in the toolbelt: tick \"put them in the toolbelt as they are made\".")
+                : Lang.T("window.tool_goal_other_item", "\"The toolbelt holds this many\" is for what this step makes: pick that item."));
+            return;
+        }
         bool adding = _editing == null;
         Put(step);
         if (adding) AddThenEquip(step);
@@ -3687,6 +3828,8 @@ public sealed partial class QueueWindow
         _ifKept = null;
         _ifBox.SetPressedNoSignal(false);
         IfShown();
+        _thenEquip.SetPressedNoSignal(false);
+        PaintThenEquip();
         ClearGear();
         foreach (OptionButton pick in _ors.Select(r => r.Currency).Prepend(_currencyPick).Append(_ifCurrency)) ResetCurrency(pick);
         _huntFor = "";
@@ -3738,6 +3881,7 @@ public sealed partial class QueueWindow
         string wantKey = s.IsFood ? FoodKeyPrefix + s.TargetId : s.IsBait ? BaitKeyPrefix + s.TargetId : s.IsToolbelt || s.IsUnequipToolbelt ? ToolKeyPrefix + s.TargetId
             : s.IsUnequip || s.IsBuy ? s.TargetId : Catalog.Key(s.TargetId, s.Extra);
         FillTargets(wantKey, suggest: false);
+        RefreshBeltKinds();   // (the step's recipe is chosen now: a step that fills the toolbelt can have that as its goal)
         // Equip for an item (or loadout) this game does not have: shown as missing, not swapped for the list's first entry
         // (saving then asks for a choice instead of quietly turning the step into another one).
         if ((Equipping || Unequipping || Buying) && _target.SelectedKey != wantKey) _target.ShowMissing(wantKey, Lang.F("window.not_game", "{name} (not in this game)", ("name", s.Name)));
@@ -3793,6 +3937,8 @@ public sealed partial class QueueWindow
         _editing = s;
         _editingIn = inLoop;
         _loopEach.ButtonPressed = s.CheckEach == true;
+        PaintThenEquip();
+        if (_thenEquip.Visible) _thenEquip.SetPressedNoSignal(s.ToToolbelt == true);
         Repaint();   // (the row being edited is marked in the list)
         Callable.From(() => { if (!_disposed && _editing == s) ScrollToStep(s); }).CallDeferred();   // (the form above may have grown)
         _cancelEdit.Visible = true;
@@ -3829,7 +3975,7 @@ public sealed partial class QueueWindow
             case Until.Mastery:
                 if (!task.Select(g.Subject)) task.ShowMissing(g.Subject, Mastery.NameOf(g.Subject, g.SubjectName) + Lang.T("window.not_list", " (not in this list)"));
                 break;
-            case Until.ToolRunsOut:
+            case Until.ToolRunsOut or Until.ToolAtLeast or Until.ToolBelow:
                 if (!tool.Select(g.Subject)) tool.ShowMissing(g.Subject, g.SubjectName + Lang.T("window.not_list", " (not in this list)"));
                 break;
             case Until.Currency:
@@ -4165,7 +4311,7 @@ public sealed partial class QueueWindow
             child.SetIcon(1, IconOf(s));
             child.SetIconMaxWidth(1, 18);
             child.SetTooltipText(1, Queue.Shown(s));
-            child.SetText(2, s.Goal);
+            child.SetText(2, GoalCell(s));
             child.SetTooltipText(2, s.Goal);
             for (int c = 0; c < _table.Columns; c++) child.SetCustomBgColor(c, new Color(Style.Accent, ReferenceEquals(s, _editing) ? 0.22f : 0.06f));
             if (ReferenceEquals(s, _editing)) child.SetCustomColor(1, Style.Accent);   // (the step open in the form above)
@@ -4245,7 +4391,7 @@ public sealed partial class QueueWindow
             row.SetText(1, Queue.Shown(step));
             row.SetIcon(1, IconOf(step));
             row.SetIconMaxWidth(1, 18);
-            row.SetText(2, step.Goal);
+            row.SetText(2, GoalCell(step));
             // Waiting for its turn in a new round: how it ended last time stays in view ("last time: done: out of runes").
             bool last = step.State == "" && step.LastResult != "" && (Queue.Running || Queue.Paused);
             string state = last ? Lang.F("window.last_time", "last time: {lastResult}", ("lastResult", step.LastResult)) : step.State;

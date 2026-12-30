@@ -536,12 +536,16 @@ public static partial class Queue
         IEnumerable<string> UsedBy(Step s, Maker m) => s.Entity is HuntingId or FishingId && Targets.Find(game, s.Entity) is { } hunt
             ? Targets.Ingredients(hunt, s.Target) : m.Costs.Select(c => c.Item.Id);
         double Have(string id) => stock.TryGetValue(id, out double n) ? n : ItemOf(game, id) is { } item ? Bank(game)?.Inventory.GetQuantity(item) ?? 0 : 0;
-        // An "only if" by its turn: as far as the forecast knows (a level or the wallet as it is now); unknown when it reads an item not judged.
-        bool? WouldHold(Goal c)
+        // An "only if" by its turn: as far as the forecast knows (a level, the wallet or the toolbelt as it is now); unknown when it reads an item not judged.
+        bool? WouldHold(Step s, Goal c)
         {
-            if (IfReadsNow(c.Until)) return IfHolds(game, c);
+            // (a step before it puts that item in or takes it out, or switches to a loadout with a toolbelt of its own)
+            if (IfIsTool(c.Until) && (unsure.Contains(c.Subject) || unsure.Any(id => id.StartsWith(Step.LoadoutPrefix, StringComparison.Ordinal)))) return null;
+            if (IfReadsNow(c.Until)) return IfHolds(game, c, s);
             if (unsure.Contains(c.Subject) || IfIsRelative(c.Until) && unsure.Contains(c.Than ?? "")) return null;
-            return Holds(c.Until, Have(c.Subject), IfIsRelative(c.Until) ? Have(c.Than ?? "") : c.Amount);
+            // (with the toolbelt when this step puts the item there as made, as the queue reads it: see Belted)
+            double Reads(string id) => Have(id) + BeltedExtra(game, id, s);
+            return Holds(c.Until, Reads(c.Subject), IfIsRelative(c.Until) ? Reads(c.Than ?? "") : c.Amount);
         }
 
         // (0.25.0, Gemini) A step that runs now comes first, also when a step was put above it ("Add at the top", a move):
@@ -553,7 +557,7 @@ public static partial class Queue
             if (anything) return;
             if (step.Run == RunState.Done) continue;
             if (step.IsSwitch) return;   // the queue goes on with another one: nothing after it is this queue's
-            bool? taken = step.If is { } condition && !step.Ran ? WouldHold(condition) : true;
+            bool? taken = step.If is { } condition && !step.Ran ? WouldHold(step, condition) : true;
             if (taken == false) continue;   // (not taken by its turn)
             if (step.IsSell)
             {

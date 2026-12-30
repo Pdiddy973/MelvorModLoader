@@ -63,6 +63,11 @@ public static class Share
     /// <summary>Codes with a Buy step (0.27.0): an older version refuses them instead of skipping the purchase it does not know.</summary>
     public const string Prefix19 = "AQ19:";
 
+    /// <summary>Codes with a loop's goal or an "only if" about how many the toolbelt holds: an older version refuses them
+    /// instead of running the loop for ever, or taking the step always.
+    /// (AQ19 is the Buy step's, 0.27.0.)</summary>
+    public const string Prefix20 = "AQ20:";
+
     static bool UsesNew(Step s) => s.Or != null || s.Until > Until.Spent || s.IsEquip || s.IsSwitch;
     static bool Uses018(Step s) => Techniques.Is(s.Subject) || s.Others.Any(g => Techniques.Is(g.Subject));
     static bool Uses019(Step s) => s.If != null;
@@ -71,6 +76,9 @@ public static class Share
     static bool Uses022(Step s) => s.IsUnequip;
     static bool Uses023(Step s) => s.Loadouts is { Count: > 0 };
     static bool UsesCurrency(Step s) => s.Until == Until.Currency || s.Others.Any(g => g.Until == Until.Currency) || s.If?.Until == Until.Currency;
+    /// <summary>A toolbelt goal a plain step cannot have: "fewer than", or "holds N" on a step that does not put what it makes in the toolbelt.</summary>
+    static bool StepTool(PackedStep s, int until) => Queue.IfIsTool((Until)until) && !((Until)until == Until.ToolAtLeast && s.Q == true);
+    static bool UsesToolIf(Step s) => s.ToToolbelt == true || Queue.IfIsTool(s.Until) || s.Others.Any(g => Queue.IfIsTool(g.Until)) || s.If is { } c && Queue.IfIsTool(c.Until);
     static bool UsesHuntSetup(Step s) => s.Entity == Step.HuntingId && (s.Mode != null || s.Bait != null);
     static bool UsesBuy(Step s) => s.IsBuy;
     static bool UsesFishSetup(Step s) => s.Entity == Step.FishingId && (s.Mode != null || s.FishBait != null);
@@ -124,6 +132,8 @@ public static class Share
         public List<PackedStep>? I { get; set; }   // a "Loop until" step's own steps (missing: not a loop)
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public bool? Y { get; set; }          // a loop's goal is looked at after each step (missing: as each round starts)
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public bool? Q { get; set; }          // what it makes goes into the toolbelt as it is made (missing: no)
     }
 
     sealed class PackedRule
@@ -149,7 +159,7 @@ public static class Share
     }
 
     static bool Sensible(int until, double amount) =>
-        (until >= 0 && until <= (int)Until.ToolRunsOut || until == (int)Until.Currency) && !double.IsNaN(amount) && !double.IsInfinity(amount) && amount >= 0 && amount <= 1_000_000_000;
+        (until >= 0 && until <= (int)Until.ToolRunsOut || until == (int)Until.Currency || Queue.IfIsTool((Until)until)) && !double.IsNaN(amount) && !double.IsInfinity(amount) && amount >= 0 && amount <= 1_000_000_000;
 
     /// <summary>A goal's shown name in a code: a mastery task's in the game's words (never an older saved placeholder, 0.24.2).</summary>
     static string Named(Until until, string subject, string saved) => until == Until.Mastery ? Mastery.NameOf(subject, saved) : saved;
@@ -166,7 +176,8 @@ public static class Share
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(packed);
         using var buffer = new MemoryStream();
         using (var deflate = new DeflateStream(buffer, CompressionLevel.SmallestSize, leaveOpen: true)) deflate.Write(json, 0, json.Length);
-        string head = steps.Any(s => UsesBuy(s) || s.Inner?.Any(UsesBuy) == true) ? Prefix19
+        string head = steps.Any(s => UsesToolIf(s) || s.Inner?.Any(UsesToolIf) == true) ? Prefix20
+            : steps.Any(s => UsesBuy(s) || s.Inner?.Any(UsesBuy) == true) ? Prefix19
             : steps.Any(s => UsesFishSetup(s) || s.Inner?.Any(UsesFishSetup) == true) ? Prefix18 : steps.Any(s => s.IsLoop) ? Prefix17 : Head(steps, stop, stopAtEnd);
         return head + Convert.ToBase64String(buffer.ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
@@ -174,7 +185,7 @@ public static class Share
     static string Head(IEnumerable<Step> steps, Goal? stop, bool stopAtEnd) =>
         steps.Any(UsesHuntSetup) ? Prefix15 : steps.Any(UsesCurrency) || stop?.Until == Until.Currency ? Prefix14 : steps.Any(Uses023) ? Prefix12 : steps.Any(Uses022) ? Prefix11 : steps.Any(Uses021) ? Prefix10 : steps.Any(Uses020) ? Prefix9 : steps.Any(Uses019) ? Prefix8 : steps.Any(Uses018) || Techniques.Is(stop?.Subject) ? Prefix7 : steps.Any(Uses017) ? Prefix6 : steps.Any(Uses015) ? Prefix5 : stopAtEnd || steps.Any(Uses013) ? Prefix4 : stop != null ? Prefix3 : steps.Any(UsesNew) ? Prefix2 : Prefix;
 
-    static PackedStep Pack(Step s) => new PackedStep { E = s.Entity, T = s.TargetId, X = s.Extra, N = s.Name, U = (int)s.Until, A = s.Amount, J = s.Subject, K = Named(s.Until, s.Subject, s.SubjectName), L = s.Lane > 1 ? Math.Min(s.Lane, Queue.MaxLanes) : 0, M = s.Mode, B = s.Bait, F = s.FishBait,
+    static PackedStep Pack(Step s) => new PackedStep { E = s.Entity, T = s.TargetId, X = s.Extra, N = s.Name, U = (int)s.Until, A = s.Amount, J = s.Subject, K = Named(s.Until, s.Subject, s.SubjectName), L = s.Lane > 1 ? Math.Min(s.Lane, Queue.MaxLanes) : 0, M = s.Mode, B = s.Bait, F = s.FishBait, Q = s.ToToolbelt == true ? true : null,
                 O = s.Or == null ? null : new PackedGoal { U = (int)s.Or.Until, A = s.Or.Amount, J = s.Or.Subject, K = Named(s.Or.Until, s.Or.Subject, s.Or.SubjectName) },
                 P = s.Or == null || s.More is not { Count: > 0 } ? null : s.More.Select(g => new PackedGoal { U = (int)g.Until, A = g.Amount, J = g.Subject, K = Named(g.Until, g.Subject, g.SubjectName) }).ToList(),
                 C = s.If == null ? null : new PackedGoal { U = (int)s.If.Until, A = s.If.Amount, J = s.If.Subject, K = s.If.SubjectName, T = s.If.Than, TN = s.If.ThanName },
@@ -198,14 +209,14 @@ public static class Share
         code = new string((code ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray());
         if (code.Length == 0) { problem = Lang.T("share.there_no_code_read_paste", "There is no code to read. Paste one into the box first."); return false; }
         if (code.Length > MaxCodeLength) { problem = Lang.T("share.text_too_long_share_code", "That text is too long to be a share code."); return false; }
-        string prefix = new[] { Prefix19, Prefix18, Prefix17, Prefix15, Prefix14, Prefix12, Prefix11, Prefix10, Prefix9, Prefix8, Prefix7, Prefix6, Prefix5, Prefix4, Prefix3, Prefix2 }.FirstOrDefault(p => code.StartsWith(p, StringComparison.Ordinal)) ?? Prefix;
+        string prefix = new[] { Prefix20, Prefix19, Prefix18, Prefix17, Prefix15, Prefix14, Prefix12, Prefix11, Prefix10, Prefix9, Prefix8, Prefix7, Prefix6, Prefix5, Prefix4, Prefix3, Prefix2 }.FirstOrDefault(p => code.StartsWith(p, StringComparison.Ordinal)) ?? Prefix;
         if (!code.StartsWith(prefix, StringComparison.Ordinal))
         {
-            // "AQ20:..." and later (and AQ16): made by a newer Action Queue than this one.
+            // "AQ21:..." and later (and AQ16): made by a newer Action Queue than this one.
             int colon = code.IndexOf(':');
             problem = colon > 2 && colon <= 6 && code.StartsWith("AQ", StringComparison.Ordinal) && code[2..colon].All(char.IsDigit)
                 ? Lang.T("share.code_was_made_by_newer", "That code was made by a newer version of Action Queue. Update the mod to read it.")
-                : Lang.T("share.not_a_share_code", "That is not an Action Queue share code (it must start with AQ1: to AQ19:).");
+                : Lang.T("share.not_a_share_code", "That is not an Action Queue share code (it must start with AQ1: to AQ20:).");
             return false;
         }
 
@@ -277,13 +288,15 @@ public static class Share
                 || Queue.CleanLoadouts(RulesOf(s.G)) is not { } clean || clean.Count != s.G.Count)
             || s.I != null && (!outer || s.E != Step.LoopEntity)   // (a loop with no steps is kept: it is skipped when it runs)
             || s.E == Step.LoopEntity && (s.I == null || !outer)
+            || s.E != Step.LoopEntity && (StepTool(s, s.U) || s.O != null && StepTool(s, s.O.U) || s.P != null && s.P.Any(g => StepTool(s, g.U)))   // (a loop's goal, or "until the toolbelt holds" what the step puts in it)
             || s.Y != null && s.E != Step.LoopEntity
+            || s.Q != null && s.E is Step.SellEntity or Step.EquipEntity or Step.UnequipEntity or Step.SwitchEntity or Step.LoopEntity   // (an action's)
             || s.E == Step.LoopEntity && (!Step.LoopKind((Until)s.U) || s.O != null && !Step.LoopKind((Until)s.O.U) || s.P != null && s.P.Any(g => !Step.LoopKind((Until)g.U))))   // (goals the window offers a loop)
             return null;
         var step = new Step
         {
             Entity = Clip(s.E), TargetId = Clip(s.T), Extra = Clip(s.X), Name = Clip(s.N),
-            Until = (Until)s.U, Amount = s.A, Subject = Clip(s.J), SubjectName = Clip(s.K), Lane = Math.Max(1, s.L), Mode = s.M == null ? null : Clip(s.M), Bait = s.B, FishBait = s.F == null ? null : Clip(s.F),
+            Until = (Until)s.U, Amount = s.A, Subject = Clip(s.J), SubjectName = Clip(s.K), Lane = Math.Max(1, s.L), Mode = s.M == null ? null : Clip(s.M), Bait = s.B, FishBait = s.F == null ? null : Clip(s.F), ToToolbelt = s.Q == true ? true : null,
             Or = s.O == null ? null : new Goal { Until = (Until)s.O.U, Amount = s.O.A, Subject = Clip(s.O.J), SubjectName = Clip(s.O.K) },
             More = s.P is { Count: > 0 } ? s.P.Select(g => new Goal { Until = (Until)g.U, Amount = g.A, Subject = Clip(g.J), SubjectName = Clip(g.K) }).ToList() : null,
             If = s.C == null ? null : IfOf(s.C),

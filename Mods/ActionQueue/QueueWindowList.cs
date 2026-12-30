@@ -718,6 +718,12 @@ public sealed partial class QueueWindow
 
     // ---------------------------------------------------------------- pictures
 
+    /// <summary>
+    /// The Goal column's text: a step that puts what it makes in the toolbelt starts with a mark, as the column cuts off the
+    /// end of a long goal (where ", into the toolbelt as made" is) at the window's usual width (PR 27 review). The tooltip has it all.
+    /// </summary>
+    static string GoalCell(Step s) => s.ToToolbelt == true && !s.IsInstant ? Lang.F("window.goal_into_toolbelt", "[toolbelt] {goal}", ("goal", s.Goal)) : s.Goal;
+
     readonly Dictionary<string, Texture2D?> _icons = new();
 
     /// <summary>The picture in front of a step: its skill's (a fight: Combat's), or for a sale or an equip the item's.</summary>
@@ -750,9 +756,12 @@ public sealed partial class QueueWindow
     readonly CheckBox _thenEquip = new() { Visible = false };
 
     /// <summary>What "then equip" would put on for the chosen recipe now (null: nothing, and the box is hidden).</summary>
-    Step? ThenEquipStep()
+    Step? ThenEquipStep() => _editing != null ? null : ThenEquipFor();
+
+    /// <summary>The Equip step for what the chosen recipe makes (null: nothing to put on).</summary>
+    Step? ThenEquipFor()
     {
-        if (_game == null || _editing != null || Pseudo || _skillPick.Selected < 0 || _skillPick.Selected >= _skills.Count) return null;
+        if (_game == null || Pseudo || _skillPick.Selected < 0 || _skillPick.Selected >= _skills.Count) return null;
         if (_mode.Visible && _mode.ButtonPressed) return null;   // (the anvil's way of making gives none of the product)
         if (_target.Selected is not { } chosen) return null;
         Item? item;
@@ -766,7 +775,7 @@ public sealed partial class QueueWindow
                 Entity = Step.EquipEntity, TargetId = item.Id, Subject = Step.BaitSubject, Extra = baitSkill.Id, SubjectName = baitSkill.Name,
                 Amount = 0, Name = $"Equip: {item.DisplayName.GetPluralText(1)}",
             };
-        if (item.Capabilities.TryGet<ToolbeltCapability>(out var tool) && Queue.ToolbeltsBySlot(_game).TryGetValue(tool.FitsInSlot, out var belt))
+        if (item.Capabilities.TryGet<ToolbeltCapability>(out var tool) && Queue.ToolbeltFor(_game, item, "") is { } belt)
             return new Step
             {
                 Entity = Step.EquipEntity, TargetId = item.Id, Subject = tool.CanEquipQuantity ? Step.ToolbeltStack : Step.ToolbeltOne,
@@ -787,17 +796,26 @@ public sealed partial class QueueWindow
     /// <summary>Shows the box (with what it will do) only when the chosen recipe makes something to put on.</summary>
     void PaintThenEquip()
     {
-        Step? equip = ThenEquipStep();
+        // (editing a step: only the toolbelt's, which is the step's own setting, not a step of its own)
+        Step? equip = _editing == null ? ThenEquipFor() : ThenEquipFor() is { IsToolbelt: true } own ? own : null;
         string key = equip == null ? "" : equip.TargetId;
         if (key != _thenEquipFor) { _thenEquipFor = key; _thenEquip.SetPressedNoSignal(false); }
         _thenEquip.Visible = equip != null;
+        RefreshBeltKinds();
         if (equip == null) return;
-        _thenEquip.Text = equip.IsToolbelt
-            ? Lang.F("window.then_toolbelt", "then put it in the {skill} toolbelt", ("skill", equip.SubjectName))
+        bool locked = equip.IsToolbelt && _game != null && Queue.ToolLocked(_game, equip.TargetId);
+        _thenEquip.RemoveThemeColorOverride("font_color");
+        if (locked) _thenEquip.AddThemeColorOverride("font_color", Style.Bad);
+        _thenEquip.Text = locked
+            ? Lang.F("window.into_toolbelt_locked", "put them in the {skill} toolbelt as they are made (cannot go in yet: the step would be skipped)", ("skill", equip.SubjectName))
+            : equip.IsToolbelt
+            ? Lang.F("window.into_toolbelt", "put them in the {skill} toolbelt as they are made", ("skill", equip.SubjectName))
             : equip.IsBait ? Lang.F("window.then_bait", "then use it as {skill} bait", ("skill", equip.SubjectName))
             : Lang.T("window.then_equip", "then equip it");
-        _thenEquip.TooltipText = equip.IsToolbelt
-            ? Lang.T("window.then_toolbelt_tip", "Adds an Equip step right after this one: it puts all of them the bank holds into the toolbelt\n(also while the game is closed).")
+        _thenEquip.TooltipText = locked
+            ? Lang.T("window.into_toolbelt_locked_tip", "Its toolbelt slot is still locked, or you do not meet its requirement yet. Ticked, the step is skipped\n(and says why) until it can go in, instead of making what cannot be put in. Untick it to make them for the bank.")
+            : equip.IsToolbelt
+            ? Lang.T("window.into_toolbelt_tip", "As the step makes them, they go from the bank into their toolbelt slot (also while the game is closed),\nwith no Equip step of their own. \"The bank holds this many\" (a goal, a loop's goal, \"only if\" or the queue's stop)\ncounts the ones in the toolbelt too.")
             : equip.IsBait ? Lang.F("window.then_bait_tip", "Adds an Equip step right after this one: {skill} then uses this bait, as its own bait box does\n(also while the game is closed).", ("skill", equip.SubjectName))
             : Lang.T("window.then_equip_tip", "Adds an Equip step right after this one: it puts on all of them the bank holds (a stack goes on whole).\nGear is only changed while the game is open; the steps after it wait for that.");
     }
@@ -831,7 +849,7 @@ public sealed partial class QueueWindow
         else Say(Lang.F("window.added_with_equip", "Added: {name}, {goal}, then {equip}.", ("name", Queue.Shown(made)), ("goal", made.Goal), ("equip", Queue.Shown(equip))));
     }
 
-    Step? ThenEquipStepFor(Step made) => made.IsInstant ? null : ThenEquipStep();
+    Step? ThenEquipStepFor(Step made) => made.IsInstant || made.ToToolbelt == true ? null : ThenEquipStep();
 
     // ---------------------------------------------------------------- for tests
 
