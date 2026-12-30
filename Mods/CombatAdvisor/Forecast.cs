@@ -39,6 +39,10 @@ public sealed class Setup
     public required AttackStance PlayerStance { get; init; }
     public Item? Food { get; init; }
     public int FoodOwned { get; init; }
+    /// <summary>Food is selected and there is some left to eat (the game keeps a selection that has run out).</summary>
+    public bool Fed => Food != null && FoodOwned > 0;
+    /// <summary>What to say about a monster that hurts when nothing heals.</summary>
+    public string NoFoodText => (Food != null ? "Out of food" : "No food selected") + ": this monster hurts you, and nothing heals you.";
     public Item? Ammo { get; init; }
     public int AmmoOwned { get; init; }
     /// <summary>The chance a shot keeps its ammunition (PlayerComponent.OnAttack: AmmoPreservationChance).</summary>
@@ -92,6 +96,9 @@ public sealed class Outlook
     public bool Ready => Playing == null;
     internal Task<RunResult>? Playing { get; set; }
     internal bool HasFood { get; set; }
+    /// <summary>Food is selected but none is left.</summary>
+    public bool OutOfFood { get; set; }
+    internal string NoFoodText { get; set; } = "";
 }
 
 /// <summary>
@@ -145,21 +152,35 @@ public static class Forecast
         double ammoKept = 0;
         if (ammo != null && combat.Player is GamesByMalcs.Melvor2.Components.Characters.PlayerComponent player)
             try { ammoKept = Math.Clamp(player.AmmoStats.AmmoPreservationChance.Total.Value, 0, 1); } catch { }
-        var fighter = new Fighter(levels, gear, use, food, EatAt: eatShare, FoodUse: foodUse, Spell: spell);
+        var fighter = new Fighter(levels, gear, use, foodOwned > 0 ? food : null, EatAt: eatShare, FoodUse: foodUse, Spell: spell);
         ModifierSystem live = GetModifiers(game);
         int sources = 0;
         double weight = 0;
+        long which = 0;   // which bonuses are on: another prayer or potion of the same size has to read as another setup
         if (s_values?.GetValue(live) is Dictionary<INamedObject, Dictionary<ModifierValues, double>> all)
             foreach (var (source, values) in all)
-                if (!OfTheFight(source)) { sources += values.Count; weight += values.Values.Sum(); }   // (what a fight brings and takes is left out of the copies anyway)
+                if (!OfTheFight(source))   // (what a fight brings and takes is left out of the copies anyway)
+                    foreach (var (value, magnitude) in values)
+                    {
+                        sources++;
+                        weight += magnitude;
+                        which += HashCode.Combine(source, value, magnitude);   // added up: the order of the list does not matter
+                        foreach (IModifierValue part in value.Global) which += Changing(source, part);
+                        foreach (IModifierValue part in value.Component) which += Changing(source, part);
+                    }
         string signature = string.Join("|", gear.Select(g => g.Id).OrderBy(x => x)) + "#" + use.Id + "#" + spell?.Id + "#" + food?.Id + "#"
-                           + string.Join(",", levels.Values) + $"#{eatShare:0.###}#{foodUse:0.###}#{sources}#{weight:0.###}";
+                           + (foodOwned > 0) + "#" + string.Join(",", levels.Values) + $"#{eatShare:0.###}#{foodUse:0.###}#{sources}#{weight:0.###}#{which:x}";
         return new Setup
         {
             Fighter = fighter, PlayerStance = playerStance, Food = food, FoodOwned = foodOwned, Ammo = ammo, AmmoOwned = ammoOwned,
             AmmoKept = ammoKept, EatShare = eatShare, Signature = signature + $"#{ammoKept:0.###}",
         };
     }
+
+    /// <summary>A bonus with a condition or a scaling changes its size without leaving the list: that counts too.</summary>
+    static int Changing(INamedObject source, IModifierValue value) =>
+        value.Condition == null && value.Scaling == null ? 0
+        : HashCode.Combine(source, value, value.Condition?.IsMet ?? true, value.Scaling?.Factor ?? 1.0);
 
     /// <summary>The stances the player's weapon allows.</summary>
     public static IReadOnlyList<AttackStance> Stances(Game game, Setup setup) => Adventurers.Combat.Stances(game, setup.Fighter.Gear);
@@ -203,7 +224,9 @@ public static class Forecast
             return outlook;
         }
         ModifierSystem mods = Copy(game, setup, area, enemy);
-        outlook.HasFood = setup.Food != null;
+        outlook.HasFood = setup.Fed;
+        outlook.OutOfFood = setup.Food != null && !setup.Fed;
+        outlook.NoFoodText = setup.NoFoodText;
         outlook.AmmoKept = setup.AmmoKept;
         // (forDungeon: the fight without its blow-by-blow part, which is played out below on a thread of its own)
         Fight fight = Adventurers.Combat.Evaluate(game, setup.Fighter, area, enemy, mods, allowRisk: true, forDungeon: true);
@@ -227,7 +250,7 @@ public static class Forecast
             {
                 outlook.Verdict = Verdict.Risky;
                 outlook.Reason = "noFood";
-                outlook.Problem = "No food selected: this monster hurts you, and nothing heals you.";
+                outlook.Problem = outlook.NoFoodText;
                 outlook.Why = outlook.Problem;
             }
             else if (fight.Why.Contains("cannot hurt") || fight.Why.Contains("cannot beat") || fight.Why.Contains("too dark"))
@@ -258,7 +281,7 @@ public static class Forecast
                 outlook.Fight = null;
                 outlook.Verdict = Verdict.Risky;
                 outlook.Reason = "noFood";
-                outlook.Problem = "No food selected: this monster hurts you, and nothing heals you.";
+                outlook.Problem = outlook.NoFoodText;
                 outlook.Why = outlook.Problem;
                 return outlook;
             }
@@ -324,7 +347,7 @@ public static class Forecast
         {
             o.Verdict = Verdict.Risky;
             o.Reason = r.Why == "Out of food." ? "noFood" : "cannotWin";
-            o.Problem = r.Why == "Out of food." ? "No food selected: this monster hurts you, and nothing heals you."
+            o.Problem = r.Why == "Out of food." ? o.NoFoodText
                 : o.Area.Darkness > 0 && fight.HitChance < 0.05 ? $"It is too dark there to hit {o.Enemy.DisplayName.Text}: you need light (a lantern, glowing food...)."
                 : $"You cannot hurt {o.Enemy.DisplayName.Text} fast enough to beat it.";
             o.Why = o.Problem;
@@ -362,7 +385,7 @@ public static class Forecast
         {
             outlook.Verdict = Verdict.Risky;
             outlook.Reason = "noFood";
-            outlook.Problem = "No food selected: this monster hurts you, and nothing heals you.";
+            outlook.Problem = outlook.NoFoodText;
             outlook.Why = outlook.Problem;
         }
         else

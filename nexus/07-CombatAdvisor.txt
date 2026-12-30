@@ -15,12 +15,17 @@ GEREKSINIM (Requirements):
 Melvor Mod Loader (file requirement, min 0.1.3)
 
 YUKLENECEK DOSYALAR (MelvorModLoader_src klasorunden):
-MAIN FILE:  dist\CombatAdvisor-0.1.2.zip   (name: Combat Advisor, version 0.1.2)  -  0.1.1 dosyasini Archived yap
+MAIN FILE:  dist\CombatAdvisor-0.1.3.zip   (name: Combat Advisor, version 0.1.3)  -  0.1.2 dosyasini Archived yap
 
 YUKLENECEK GORUNTULER (MelvorModLoader_src klasorunden):
 Dev\shots\ozel-2-pencere.png (main image), ozel-1-kartlar.png, ozel-3-blackfang.png, ozel-5-olumcul.png, ozel-4-onizleme.png, ozel-2b-ayrintilar.png
 
 DEGISIKLIK LISTESI (Changelogs sekmesi):
+0.1.3
+- Fixed: after switching from one prayer or potion to another, the cards and the window kept showing the numbers of the old one (reported by TKing1517, thank you!)
+- Fixed: with your food run out (still selected), a monster could stay SAFE. It now says "Out of food" and is RISKY
+- Fixed: bonuses that depend on a condition or grow with something give new numbers when they change
+- Tested on game version 0.11.9 with Melvor Mod Loader 0.3.2 (still works from 0.1.3)
 0.1.2
 - Fixed: short drops in frame rate on every page but combat. Away from the combat menu, the advisor looked for it twice a second, and each look took longer than a frame. It now notices the menu when the game opens it and does no searching in between (found thanks to a lag report by Mstersir, thank you!)
 - The advisor lets go of the monster cards of earlier visits to the combat page. After a change of gear, one of those could stop the update for a moment and write an error to MelvorModLoader.log
@@ -42,13 +47,13 @@ The answer is on every monster card, worked out from [b]your[/b] character.[/cen
 [center][b][url=https://discord.gg/q6aexZZSAf]Join Discord for updates, support and feedback[/url]  |  [url=https://falorfrozen-cmd.github.io/MelvorModLoader/]Wiki and guides[/url]  |  [url=https://github.com/falorfrozen-cmd/MelvorModLoader]Source on GitHub[/url]  |  [url=https://www.patreon.com/cw/ModPact]Support on Patreon[/url][/b][/center]
 
 [size=5][b]Start here[/b][/size]
-This is Combat Advisor [b]0.1.2[/b], tested on game version [b]0.11.8[/b] with Melvor Mod Loader 0.3.1 (works from 0.1.3). Open a character and open the game's combat area menu: every monster card gets a line at the bottom. Press [b]Advisor[/b] on a card for the full picture.
+This is Combat Advisor [b]0.1.3[/b], tested on game version [b]0.11.9[/b] with Melvor Mod Loader 0.3.2 (works from 0.1.3). Open a character and open the game's combat area menu: every monster card gets a line at the bottom. Press [b]Advisor[/b] on a card for the full picture.
 
 [size=5][b]On every monster card[/b][/size]
 [code]SAFE   533 kills/h   3.0k Strength XP/h   4.3 food/h            [Advisor][/code]
 [list]
 [*][color=#4dc75a][b]SAFE[/b][/color]: no single hit can take you from just above your auto-eat point to 0. Leave it running.
-[*][color=#ffa82e][b]RISKY[/b][/color]: a hit just above your auto-eat point can take you down, you have no food for a monster that hurts you, or you cannot hurt it fast enough.
+[*][color=#ffa82e][b]RISKY[/b][/color]: a hit just above your auto-eat point can take you down, you have no food for a monster that hurts you, you cannot hurt it fast enough, or its special attacks knocked you out in the test kills.
 [*][color=#ed4038][b]DEADLY[/b][/color]: one hit can do more than all your HP.
 [*][b]UNKNOWN[/b]: a mechanic the advisor cannot work out yet (it says which).
 [/list]
@@ -69,7 +74,8 @@ In the order you would ask:
 [*]Your gear, stance, spell, food, levels and [b]every bonus you have right now[/b]: prayers, potions, pets, upgrades, mastery, the combat triangle, the area's effects and the monster's passives.
 [*][b]Special attacks, both sides.[/b] Monsters with special attacks or effects are played out 2,000 kills hit by hit. [b]Your own weapon's special attack[/b] too: Dragonrune Greatsword's Crushing Blade, a bow's multi-shot, bleeding and poison on the monster, stuns, the boosts it gives you, ammunition for every shot. All 77 weapons with a special attack are covered.
 [*]Your XP bonuses and the chance to keep ammunition are counted.
-[*]Checked against the game's own fights: kills, XP, damage taken, food and ammunition per kill match real fights within a few percent.
+[*]Checked against the game's own fights: kills, XP, damage taken, food and ammunition per kill are usually within a few percent of real fights. Some monsters and special attacks are further off.
+[*]Runes spent by an imbuement are not counted in the supplies yet.
 [/list]
 
 [size=5][b]Changes nothing[/b][/size]
@@ -79,6 +85,7 @@ The fights are worked out on a private copy of your bonuses. Your stance, gear a
 [list]
 [*]"Safe" is not a promise against bad luck. The advisor never shows a death chance.
 [*]Dungeons are not forecast yet (their wave cards get no line).
+[*]The advisor works with the prayers and potions you have on now. It does not compare them or pick a best one, and it does not show Prayer XP or prayer points per hour.
 [*]Monster and item names come from the game; the mod's own text is English for now.
 [/list]
 
@@ -86,7 +93,7 @@ The fights are worked out on a private copy of your bonuses. Your stance, gear a
 [list=1]
 [*]Install [b]Melvor Mod Loader[/b] first (see Requirements).
 [*]Open the game folder: Steam > right-click Melvor Idle 2 > Manage > Browse local files.
-[*]Extract [b]CombatAdvisor-0.1.2.zip[/b] there. The mod ends up in [b]mods\CombatAdvisor[/b].
+[*]Extract [b]CombatAdvisor-0.1.3.zip[/b] there. The mod ends up in [b]mods\CombatAdvisor[/b].
 [*]Start the game from Steam as usual.
 [/list]
 No installer, no .exe, no script. Nothing is written outside the game folder.
@@ -97,7 +104,6 @@ Delete the folder [b]mods\CombatAdvisor[/b]. Your save needs no clean-up.
 [size=5][b]Safe to download[/b][/size]
 [list]
 [*]One file: [b]CombatAdvisor.dll[/b]. No .exe, no .bat, no installer.
-[*]VirusTotal: [url=https://www.virustotal.com/gui/file/6c067a5e277d6921685ca916e028532ee040b486807a4fcc8d086e2e9bc39ba8]CombatAdvisor.dll[/url]
 [*]Open source: read or build the code yourself on [url=https://github.com/falorfrozen-cmd/MelvorModLoader]GitHub[/url].
 [*]None of the game's own files are changed or included.
 [/list]

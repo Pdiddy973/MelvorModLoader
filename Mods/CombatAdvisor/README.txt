@@ -1,4 +1,4 @@
-COMBAT ADVISOR 0.1.2  -  for Melvor Idle 2 (requires Melvor Mod Loader)
+COMBAT ADVISOR 0.1.3  -  for Melvor Idle 2 (requires Melvor Mod Loader)
 =======================================================================
 
 Before you fight: is it safe to leave running, how fast you kill each monster, and
@@ -47,9 +47,13 @@ GOOD TO KNOW
   card says "Crushing Blade counted". If some part of it is not counted, the card
   says "partly counted" and the details name it.
 - Your XP bonuses and the chance to keep ammunition are counted.
+- The advisor works with the prayers and potions you have on now. It does not compare
+  them or pick a best one, and it does not show Prayer XP or prayer points per hour.
 - Dungeons are not forecast yet (their wave cards get no line).
 - Checked against the game's own fights: kills, XP, damage taken, food and ammunition
-  per kill match real fights within a few percent.
+  per kill are usually within a few percent of real fights. Some monsters and special
+  attacks are further off.
+- Runes spent by an imbuement are not counted in the supplies yet.
 
 IF A CARD SAYS "could not work this one out"
 The advisor met something it cannot work out for that monster with your setup. The
@@ -57,6 +61,11 @@ other cards go on as normal. Please send MelvorModLoader.log from the game folde
 (it names the monster and the reason) so it can be fixed.
 
 CHANGES
+0.1.3  Fixed: after switching from one prayer or potion to another, the cards and the
+       window kept showing the numbers of the old one. Reported by TKing1517 on Nexus.
+       Fixed: with your food run out (still selected), a monster could stay SAFE. It now
+       says "Out of food" and is RISKY. Bonuses that depend on a condition also give new
+       numbers when they switch on or off.
 0.1.2  Fewer frame drops: away from the combat menu, the advisor looked for it twice a
        second, and each look went through everything on the screen (20-30 ms, longer
        than a frame). It now notices the menu when the game opens it and does not search.

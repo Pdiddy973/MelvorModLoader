@@ -242,7 +242,8 @@ public sealed class AdvisorWindow
             "harmless" => $"Safe to leave running: {name} cannot hurt you with this setup.",
             "overEat" => $"Risky: one hit ({o.EnemyMaxHit}) can take you from just above your auto-eat point ({o.EatAt} HP) to 0.",
             "defeated" => "Risky: in 2,000 test kills its special attacks and effects knocked you out at least once.",
-            "noFood" => "Risky: no food selected, and it hurts you. Nothing would heal you.",
+            "noFood" => o.OutOfFood ? "Risky: your food has run out, and it hurts you. Nothing would heal you."
+                                  : "Risky: no food selected, and it hurts you. Nothing would heal you.",
             "cannotWin" => "Risky: " + (o.Problem != "" ? o.Problem : o.Why),
             "deadly" => $"Deadly: one hit ({o.EnemyMaxHit}) is more than all your HP ({o.MaxHp}).",
             _ => "Not worked out: " + o.Why,
@@ -257,7 +258,8 @@ public sealed class AdvisorWindow
         {
             "overEat" => $"To make it safe: raise your auto-eat point above {hit} HP, or bring its hit below {o.EatAt} (Defence, armour, damage reduction).",
             "defeated" => "More HP, Defence, armour or damage reduction makes the rare bad streaks survivable.",
-            "noFood" => "Select food: auto-eat then heals you whenever your HP gets low.",
+            "noFood" => o.OutOfFood ? "Get more food, or select another: auto-eat then heals you whenever your HP gets low."
+                                  : "Select food: auto-eat then heals you whenever your HP gets low.",
             "deadly" => $"You need more than {hit} max HP, or bring its hit below {o.MaxHp} (Defence, armour, damage reduction). "
                         + $"To leave it running, its hit must stay below your auto-eat point ({o.EatAt} HP).",
             _ => "",
@@ -271,7 +273,7 @@ public sealed class AdvisorWindow
     Control Gauge(Outlook o)
     {
         int max = Math.Max(1, o.MaxHp), eat = o.EatAt, hit = o.EnemyMaxHit;
-        bool food = _setup?.Food != null;
+        bool food = _setup?.Fed == true;
         Color hc = Words.Of(hit >= max ? Verdict.Deadly : hit >= eat ? Verdict.Risky : Verdict.Safe);
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 4);
@@ -279,7 +281,7 @@ public sealed class AdvisorWindow
         var numbers = new HBoxContainer();
         numbers.AddThemeConstantOverride("separation", 22);
         numbers.AddChild(Look.Text($"Its biggest hit: {hit}", "fs14_bold", 14, hc));
-        numbers.AddChild(Look.Text(food ? $"You auto-eat at: {eat} HP" : "Auto-eat: no food selected", "fs14_bold", 14, food ? Look.Gold : Words.RiskyColour));
+        numbers.AddChild(Look.Text(food ? $"You auto-eat at: {eat} HP" : _setup?.Food != null ? "Auto-eat: out of food" : "Auto-eat: no food selected", "fs14_bold", 14, food ? Look.Gold : Words.RiskyColour));
         numbers.AddChild(Look.Text($"Your max HP: {max}", "fs14_bold", 14, Look.Cream));
         var spare = Look.Text(hit >= max ? $"{hit - max} more than your max HP"
                               : hit >= eat ? $"{hit - eat + 1} too much to leave running"
@@ -462,7 +464,7 @@ public sealed class AdvisorWindow
             lines.Add($"You hit {f.HitChance * 100:0}% of the time for {f.MinHit}-{f.MaxHit} damage, one attack every {f.AttackSeconds.ToString("0.0#", C)} s. "
                       + $"A kill takes {f.SecondsPerKill.ToString("0.0", C)} s, 3 s of it waiting for the next monster.");
             lines.Add($"{_enemy!.DisplayName.Text} hits you {f.EnemyHitChance * 100:0}% of the time, at most {f.EnemyMaxHit} in one go.");
-            if (_setup?.Food != null) lines.Add($"Auto-eat: at {o.EatAt} of {o.MaxHp} HP; each {_setup.Food.DisplayName.GetPluralText(1)} heals {f.Heal}.");
+            if (_setup is { Fed: true }) lines.Add($"Auto-eat: at {o.EatAt} of {o.MaxHp} HP; each {_setup.Food.DisplayName.GetPluralText(1)} heals {f.Heal}.");
             if (f.MySpecials.Count > 0) lines.AddRange(SpecialText(_setup!, f).Split('\n'));
             if (o.Played) lines.Add("Worked out by playing 2,000 kills hit by hit, special attacks and effects included.");
         }
