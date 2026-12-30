@@ -698,6 +698,7 @@ level. "A skill reaches this level" lists them right after Agility, e.g. run a c
 WHEN THE QUEUE WAITS OR ENDS
 ----------------------------
 Under "Queue options" (below the list): "While waiting, and when done, do" [skill] [action].
+Without the Multitask mod's slots it reads "When done, do", as only that part applies then.
 Pick something there (or press "Use my current action") and your character never stands
 still:
   - While every step that is left is waiting (for materials, for its skill to be free),
