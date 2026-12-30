@@ -25,6 +25,8 @@ sealed class SteadyBar
     const string SwitchedMeta = "action_queue_switched_off";
     /// <summary>Room that was not needed for this many seconds is given back.</summary>
     const double KeepRoom = 600;
+    /// <summary>After this many milliseconds of one action its own speed says when its materials run out.</summary>
+    const double OwnSpeedAfter = 60_000;
     /// <summary>Room is given in steps, so one more digit does not move anything.</summary>
     const float RoomStep = 12;
 
@@ -66,7 +68,8 @@ sealed class SteadyBar
     /// <summary>The time left written last, and for which action.</summary>
     (object? Action, double Hours) _written;
     object? _action;
-    ulong _lookedFor;
+    /// <summary>With no bar in the tree: not searched for again before this moment.</summary>
+    ulong _lookAgain;
 
     public SteadyBar(SceneTree tree, Action<string> log)
     {
@@ -94,9 +97,9 @@ sealed class SteadyBar
 
     void Look()
     {
-        Game? game = MelvorModLoader.GameAccess.CurrentGame;
+        Game? game = Queue.CurrentGame;
         // (another character's skill must not be shown, nor kept alive)
-        if (!ReferenceEquals(game, _game)) { _game = game; _last = null; _uses.Clear(); }
+        if (!ReferenceEquals(game, _game)) { _game = game; _last = null; _uses.Clear(); _lookAgain = 0; }
         if (game == null || !Queue.SteadyBar || !Queue.Running)
         {
             bool on = _on;
@@ -106,16 +109,18 @@ sealed class SteadyBar
         }
         if (_broken) return;
         ulong now = Time.GetTicksMsec();
-        if (!_on || now - _lookedFor >= 1000)
+        // Searching the whole tree takes longer than a frame on a busy page: the bar found is kept while it is there.
+        bool there = _footers.Count > 0 && _footers.TrueForAll(f => GodotObject.IsInstanceValid(f) && f.IsInsideTree());
+        if (!there && now >= _lookAgain)
         {
-            _lookedFor = now;
+            _lookAgain = now + 5000;
             _footers.Clear();
             Collect(_tree.Root);
         }
         _on = true;
         foreach (TrackerComponentFooterView footer in _footers)
         {
-            if (!GodotObject.IsInstanceValid(footer)) continue;
+            if (!GodotObject.IsInstanceValid(footer) || !footer.IsInsideTree()) continue;
             CountWholePeriod(footer);
             StayOpen(footer);
             TimeLeft(footer);
@@ -193,21 +198,29 @@ sealed class SteadyBar
         if (tracker.ActionDescription is { } now) _action = now;
         if (_action == null || ReferenceEquals(_written.Action, _action) && Part(bank, "TimeUntilDepleted") is double shown && shown == _written.Hours) return;
 
+        // The current action's own speed once it has run for a while; before that (short steps, a loop) the whole period's,
+        // in which the time other steps took is counted too.
         HashSet<object>? uses = null;
+        (int Min, int Max)? own = null;
         if (tracker.ActionDescription is { } action && tracker.GetSampleRangeForDescription(action, period) is { Min: >= 0 } range)
         {
             var found = new HashSet<object>(ReferenceEqualityComparer.Instance);
             foreach (var (item, samples) in period.Items) if (Sum(i => samples[i], range) < 0) found.Add(item);
             foreach (var (item, samples) in period.Equipables) if (Sum(i => samples[i], range) < 0) found.Add(item);
             foreach (var (currency, samples) in period.Currencies) if (Sum(i => samples[i], range) < 0) found.Add(currency);
-            if (found.Count > 0) _uses[action] = found;
+            if (found.Count > 0)
+            {
+                _uses[action] = found;
+                if ((range.Max - range.Min) * period.SamplePeriod >= Math.Min(OwnSpeedAfter, period.CycleDuration / 2)) own = range;
+            }
         }
         _uses.TryGetValue(_action, out uses);
 
         double hours = double.MaxValue;
         Item? first = null;
         Currency? money = null;
-        double span = period.Items.RecordedCount * period.SamplePeriod / 3600000.0;
+        double span = (own is { } o ? o.Max - o.Min : period.Items.RecordedCount) * period.SamplePeriod / 3600000.0;
+        double Used(double total, Func<int, double> sample) => own is { } run ? Sum(sample, run) : total;
         if (uses != null && span > 0)
         {
             TrackableInventory? inventory = tracker.TrackedInventories.FirstOrDefault();
@@ -217,9 +230,9 @@ sealed class SteadyBar
                 if (total >= 0 || left * span / -total >= hours) return;
                 (hours, first, money) = (left * span / -total, item, currency);
             }
-            foreach (var (item, samples) in period.Items) if (uses.Contains(item)) Take(samples.Total, inventory?.GetQuantity(item) ?? 0, item, null);
-            foreach (var (item, samples) in period.Equipables) if (uses.Contains(item)) Take(samples.Total, tracker.GetEquipableQuantity(item), item, null);
-            foreach (var (currency, samples) in period.Currencies) if (uses.Contains(currency)) Take(samples.Total, wallet?.GetQuantity(currency) ?? 0, null, currency);
+            foreach (var (item, samples) in period.Items) if (uses.Contains(item)) Take(Used(samples.Total, i => samples[i]), inventory?.GetQuantity(item) ?? 0, item, null);
+            foreach (var (item, samples) in period.Equipables) if (uses.Contains(item)) Take(Used(samples.Total, i => samples[i]), tracker.GetEquipableQuantity(item), item, null);
+            foreach (var (currency, samples) in period.Currencies) if (uses.Contains(currency)) Take(Used(samples.Total, i => samples[i]), wallet?.GetQuantity(currency) ?? 0, null, currency);
         }
         Set(bank, "TimeUntilDepleted", hours);
         Set(bank, "ItemBeingDepleted", first);
