@@ -284,7 +284,9 @@ shows that rank instead of its price) and can still be queued for later.
     each round. For something that can be worn or go in a toolbelt (arrows, bolts, potions...)
     what is worn or in a toolbelt counts too, and the step
     reads "until you have 500 (in the bank and worn)": "Buy, then Equip" in a queue that
-    starts over only buys what was used up, not a new stack each time round.
+    starts over only buys what was used up, not a new stack each time round. Only the
+    loadout in use counts: arrows worn in one of your other combat loadouts are not seen,
+    so the step buys them again.
   - An upgrade (anything that gives no item; the shop sells each one once): there is no
     number to fill in, only "only if" if you want one. The step reads "buy the upgrade"
     and simply buys it.
