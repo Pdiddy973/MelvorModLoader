@@ -274,6 +274,25 @@ public static class Planner
                 if (step.Run != RunState.Done && byId.TryGetValue(step.TargetId, out Item? sold)) stock[sold] = Math.Min(Now(sold), (long)Math.Max(0, step.Amount));
                 continue;
             }
+            // (0.27.0) a buy step fills the bank up to its number (if the money lasts), and the items it pays with go
+            if (step.IsBuy)
+            {
+                if (step.Run == RunState.Done || Queue.PurchaseOf(game, step.TargetId) is not { } purchase || Queue.ShopOf(game) is not { } shop
+                    || shop.IsPurchased(purchase)) continue;
+                long times = 1;
+                if (step.IsBuyItem)
+                {
+                    if (Queue.ProvidedItem(purchase) is not { } give || give.Item.Id != step.Subject) continue;
+                    // (what is worn or in a toolbelt counts towards its number, as when the step runs; it already has
+                    // enough: it buys nothing and pays nothing)
+                    long have = Now(give.Item), held = have + Queue.InUse(game, give.Item), holds = (long)Math.Ceiling(step.Amount);
+                    if (held >= holds) continue;
+                    times = (holds - held + give.Each - 1) / give.Each;
+                    stock[give.Item] = have + times * give.Each;
+                }
+                foreach (var cost in purchase.Costs.Items) stock[cost.Item] = Math.Max(0, Now(cost.Item) - times * cost.Quantity);
+                continue;
+            }
             // (A step with a second goal may end before it has made all of it: the plan does not count on it.)
             if (step.HasOthers || step.Until is not (Until.Item or Until.Made) || !byId.TryGetValue(step.Subject, out Item? item)) continue;
             Maker? maker = makers.TryGetValue(item, out List<Maker>? list) ? list.FirstOrDefault(m => m.Entity.Id == step.Entity && m.Target.Id == step.TargetId) : null;

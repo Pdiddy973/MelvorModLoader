@@ -1408,7 +1408,7 @@ public sealed partial class QueueWindow
             _huntFor = "";   // (another character: its own traps)
             _fishFor = null;
             FillLevelChoices(game);
-            Fill(_skillPick, _skills.Select(s => s.Entity.DisplayName.Text).Append(SellChoice).Append(EquipChoice).Append(UnequipChoice).Append(SwitchChoice).Append(LoopChoice));
+            Fill(_skillPick, _skills.Select(s => s.Entity.DisplayName.Text).Append(SellChoice).Append(BuyChoice).Append(EquipChoice).Append(UnequipChoice).Append(SwitchChoice).Append(LoopChoice));
             Fill(_idleSkill, _skills.Select(s => s.Entity.DisplayName.Text).Prepend(Lang.T("window.nothing", "Nothing")));
             // the skills that eat food: the fight first, as the game's own bank lists them
             _foodSkill.Clear();
@@ -2170,7 +2170,7 @@ public sealed partial class QueueWindow
     void FillTargets(string? select, bool suggest = true)
     {
         // the Equip list's notes are longer ("in use, 1,113 in bank", "In the toolbelt now") than a level or a count
-        _target.HintWidth = Equipping || Unequipping ? 150 : 96;
+        _target.HintWidth = Buying ? 240 : Equipping || Unequipping ? 150 : 96;   // (a price of gold and bars stays readable)
         if (_game != null && Unequipping)
         {
             List<PickEntry<Target>> off = UnequipEntries(_game);
@@ -2186,6 +2186,7 @@ public sealed partial class QueueWindow
             return;
         }
         if (Looping) { _target.SetEntries(new List<PickEntry<Target>>()); return; }
+        if (_game != null && Buying) { List<PickEntry<Target>> wares = BuyEntries(_game, select); _target.SetEntries(wares, KeyIn(wares, select) ?? wares.FirstOrDefault(e => !e.Muted && e.Enabled)?.Key ?? wares.FirstOrDefault(e => e.Enabled)?.Key); return; }
         if (_game != null && Switching) { List<PickEntry<Target>> queues = SavedQueueEntries(); _target.SetEntries(queues, KeyIn(queues, select) ?? queues.FirstOrDefault(e => e.Enabled)?.Key); return; }
         if (_game == null || _skillPick.Selected < 0 || _skillPick.Selected >= _skills.Count) return;
         var (entity, action) = _skills[_skillPick.Selected];
@@ -2586,6 +2587,15 @@ public sealed partial class QueueWindow
         _amount.Value = keep;
         return _item.Select(itemId);
     }
+    /// <summary>For tests: the Buy face of the form (0.27.0): the purchase, and the number (bank to hold, or to buy).</summary>
+    public bool ChooseBuy(string purchaseId, double amount)
+    {
+        _skillPick.Select(BuyAt);
+        _skillPick.EmitSignal(OptionButton.SignalName.ItemSelected, BuyAt);
+        bool picked = _target.Pick(purchaseId);
+        _amount.Value = amount;
+        return picked && _target.SelectedKey == purchaseId;
+    }
     public bool SellFaceShown => Selling && _item.Control.Visible && !_target.Control.Visible && _keepShown;
     /// <summary>For tests: the Equip and "go to a saved queue" faces, the "or until" row and the astrology goals, as clicks do them.</summary>
     public bool ChooseEquip(string targetId, double keep)
@@ -2681,24 +2691,30 @@ public sealed partial class QueueWindow
     public void PressGameCreate(bool on) { _gameCreate.ButtonPressed = on; }
 
     static string SellChoice => Lang.T("window.choice.sell", "Sell from the bank");
+    static string BuyChoice => Lang.T("window.choice.buy", "Buy from the shop");
     static string EquipChoice => Lang.T("window.choice.equip", "Equip");
     static string SwitchChoice => Lang.T("window.choice.go_to", "Go to a saved queue");
     static string UnequipChoice => Lang.T("window.choice.unequip", "Unequip");
     static string LoopChoice => Lang.T("window.choice.loop", "Loop until (the selected steps)");
-    // (the choices after the skills, in the list's order: sell, equip, unequip (0.22.0), go to a saved queue)
+    // (the choices after the skills, in the list's order: sell, buy (0.27.0), equip, unequip (0.22.0), go to a saved queue)
     int SellAt => _skills.Count;
-    int EquipAt => _skills.Count + 1;
-    int UnequipAt => _skills.Count + 2;
-    int SwitchAt => _skills.Count + 3;
-    int LoopAt => _skills.Count + 4;
+    int BuyAt => _skills.Count + 1;
+    int EquipAt => _skills.Count + 2;
+    int UnequipAt => _skills.Count + 3;
+    int SwitchAt => _skills.Count + 4;
+    int LoopAt => _skills.Count + 5;
     bool Selling => _skillPick.Selected >= 0 && _skillPick.Selected == SellAt;
+    bool Buying => _skillPick.Selected >= 0 && _skillPick.Selected == BuyAt;
     bool Equipping => _skillPick.Selected >= 0 && _skillPick.Selected == EquipAt;
     bool Unequipping => _skillPick.Selected >= 0 && _skillPick.Selected == UnequipAt;
     bool Switching => _skillPick.Selected >= 0 && _skillPick.Selected == SwitchAt;
     /// <summary>Loop until: the steps selected in the list become one step that runs them again until its goal is reached.</summary>
     bool Looping => _skillPick.Selected >= 0 && _skillPick.Selected == LoopAt;
-    /// <summary>A step that is not an action: sell, equip, unequip, go to a saved queue.</summary>
-    bool Pseudo => Selling || Equipping || Unequipping || Switching;
+    /// <summary>A step that is not an action: sell, buy, equip, unequip, go to a saved queue.</summary>
+    bool Pseudo => Selling || Buying || Equipping || Unequipping || Switching;
+    /// <summary>Buy: the shop purchase picked (null: none, or not in this game's shop).</summary>
+    GamesByMalcs.Melvor2.Entities.Shop.ShopPurchase? ChosenPurchase =>
+        Buying && _game != null && _target.Selected is { Enabled: true } chosen && chosen.Key != "" ? Queue.PurchaseOf(_game, chosen.Value.Id) : null;
     bool Astrology => !Pseudo && _skillPick.Selected >= 0 && _skillPick.Selected < _skills.Count
         && _skills[_skillPick.Selected].Action is GamesByMalcs.Melvor2.Entities.Astrology.AstrologyActionComponent;
     bool EquipIsLoadout => _target.Selected?.Value.Id.StartsWith(Step.LoadoutPrefix, StringComparison.Ordinal) == true;
@@ -2720,7 +2736,7 @@ public sealed partial class QueueWindow
     bool ChosenToolStacks => EquipIsToolbelt && _game != null && _target.Selected is { } chosen
         && _game.Data.GetDataRegistryOutput<Item>().GetAllObjects().FirstOrDefault(i => i.Id == chosen.Value.Id) is { } it
         && it.Capabilities.TryGet<ToolbeltCapability>(out var cap) && cap.CanEquipQuantity;
-    bool _wasSelling;
+    bool _wasSelling, _wasBuying;
 
     /// <summary>The goal kinds are list entries whose id is the <see cref="Until"/> number (Astrology has two more).</summary>
     Until Kind => _untilPick.Selected < 0 ? Until.Stops : (Until)_untilPick.GetSelectedId();
@@ -2747,7 +2763,7 @@ public sealed partial class QueueWindow
     void UntilChanged()
     {
         PaintThenEquip();
-        bool selling = Selling, equipping = Equipping, unequipping = Unequipping, switching = Switching, pseudo = selling || equipping || unequipping || switching;
+        bool selling = Selling, buying = Buying, equipping = Equipping, unequipping = Unequipping, switching = Switching, pseudo = selling || buying || equipping || unequipping || switching;
         _target.Control.Visible = !selling && !Looping;
         _useNow.Visible = _untilPick.Visible = !pseudo;
         if (Looping) _useNow.Visible = false;
@@ -2778,6 +2794,8 @@ public sealed partial class QueueWindow
                 if (_lastKind == Until.ItemLeft) _amountLeft = _amount.Value; else _amountOther = Math.Max(1, _amount.Value);
                 _amount.Value = 0;
             }
+            else if (_wasBuying != buying) _amount.Value = 0;   // Buy's "until you have 100" is no Sell or Equip "keep", nor the other way round
+            _wasBuying = buying;
             _amount.MaxValue = 100_000_000;
             _amount.TooltipText = selling ? Lang.T("window.how_many_keep_bank_sells", "How many to keep in the bank: 0 sells all of them.")
                 : tool ? Lang.T("window.toolbelt_keep_tip", "How many to keep in the bank: 0 puts all of them in the toolbelt.")
@@ -2793,6 +2811,7 @@ public sealed partial class QueueWindow
                 : equipping ? Lang.T("window.puts_from_bank_while_game", "puts it on from the bank while the game is open") : "";
             _pseudoNote.Visible = _pseudoNote.Text != "";
             _loopEach.Visible = false;
+            if (buying) ShowBuy();
             _wasSelling = true;
             PaintEndless();
             return;
@@ -2808,7 +2827,7 @@ public sealed partial class QueueWindow
         _amount.MaxValue = Queue.MaxStopAmount;
         if (_wasSelling)
         {
-            _wasSelling = false;
+            _wasSelling = _wasBuying = false;
             _amount.MinValue = _lastKind == Until.ItemLeft ? 0 : 1;
             _amount.Value = _lastKind == Until.ItemLeft ? _amountLeft : Math.Max(1, _amountOther);
         }
@@ -3165,6 +3184,80 @@ public sealed partial class QueueWindow
         return entries;
     }
 
+    /// <summary>
+    /// For the Buy step (0.27.0): what the shop offers, by its own categories and in its own order. As in the shop, only
+    /// what it shows now; what the character may not buy yet is dimmed with what it needs (it can still be queued for
+    /// later, the note says the Mastery Guild rank it needs, if any), and what was bought as often as it can be (a one-time
+    /// upgrade already bought) is left out. Otherwise the note is the price of one. <paramref name="keep"/>: a purchase the
+    /// shop does not show now, or one bought already (a step being edited), is listed all the same, dimmed, so the step can
+    /// be saved again.
+    /// </summary>
+    static List<PickEntry<Target>> BuyEntries(Game game, string? keep = null)
+    {
+        var entries = new List<PickEntry<Target>>();
+        if (Queue.ShopOf(game) is not { } shop)
+        {
+            entries.Add(new PickEntry<Target>("", Lang.T("window.buy.no_shop", "This game has no shop"), new Target("", "", ""), Enabled: false, Muted: true));
+            return entries;
+        }
+        foreach (var (category, purchases) in shop.PurchasesByCategory)
+        {
+            bool categoryHidden = category.DisplayRequirements != null && !category.DisplayRequirements.AreMet;
+            string group = category.DisplayName.Text;
+            foreach (var p in purchases)
+            {
+                if (Queue.IsBankSlots(p)) continue;   // (bought by hand, never by the queue)
+                bool hidden = categoryHidden || p.DisplayRequirements != null && !p.DisplayRequirements.AreMet;
+                if (hidden && p.Id != keep) continue;
+                string name = p.DisplayName.Text, subgroup = "";
+                try { string sub = p.Subcategory.DisplayName.Text; if (sub != group) subgroup = sub; } catch (Exception) { }
+                bool bought = shop.IsPurchased(p);
+                if (bought && p.Id != keep) continue;   // bought as often as it can be: nothing left to queue
+                var provided = Queue.ProvidedItem(p);
+                bool locked = !p.Requirements.AreMet;
+                string rank = locked ? Queue.RankNeeded(p.Requirements) : "";
+                string hint = hidden ? Lang.T("window.buy.not_shown", "not in the shop yet") : bought ? Lang.T("window.buy.bought_all", "bought")
+                    : rank != "" ? rank : Queue.CostText(p.Costs, 1);
+                var tip = new List<string>();
+                try { if (p.Description != null && p.Description.Text != "") tip.Add(System.Text.RegularExpressions.Regex.Replace(p.Description.Text, @"\[/?[a-z]+(=[^\]]*)?\]", "")); } catch (Exception) { }
+                if (locked) tip.Add(Queue.Needs(p.Requirements) is var needs && needs.Length > 0 ? char.ToUpperInvariant(needs[0]) + needs[1..] + "." : "");
+                // always: the note beside the name is cut when the price is long
+                tip.Add(Lang.F("window.buy.price", "Price: {cost}.", ("cost", Queue.CostText(p.Costs, 1))));
+                if (p.DefaultBuyLimit > 0) tip.Add(Lang.F("window.buy.limit", "Bought {bought:N0} of {limit:N0}.", ("bought", shop.GetUpgradesPurchased(p)), ("limit", p.DefaultBuyLimit)));
+                entries.Add(new PickEntry<Target>(p.Id, name, new Target(p.Id, name, provided?.Item.Id ?? ""), group, subgroup,
+                    provided?.Item.Icon ?? p.Icon, null, hint, string.Join("\n", tip.Where(t => t != "")), Muted: bought || locked || hidden,
+                    Keywords: subgroup + " " + (provided?.Item.DisplayName.GetPluralText(1) ?? "")));
+            }
+        }
+        if (entries.Count == 0)
+            entries.Add(new PickEntry<Target>("", Lang.T("window.buy.shop_empty", "The shop offers nothing yet"), new Target("", "", ""), Enabled: false, Muted: true));
+        return entries;
+    }
+
+    /// <summary>
+    /// The Buy face of the form for the purchase picked: one that gives an item asks how many the bank should hold; an
+    /// upgrade (sold once) asks for no number: the step simply buys it (its "only if" stays).
+    /// </summary>
+    void ShowBuy()
+    {
+        var purchase = ChosenPurchase;
+        var give = purchase != null ? Queue.ProvidedItem(purchase) : null;
+        bool item = give != null;
+        string inUse = give is { } g ? Queue.InUseKind(g.Item) : "";
+        _untilLabel.Text = !item ? "" : inUse != "" ? Lang.T("window.label.buy_until_have", "until you have") : Lang.T("window.label.buy_until", "until the bank holds");
+        _amount.Visible = item;
+        // (the default before the minimum: a minimum of 1 would lift a 0 to 1 first, and 100 never showed)
+        if (_amount.Value < 1) _amount.Value = 100;
+        _amount.MinValue = 1;
+        _amount.TooltipText = inUse == Step.BuyCountsWorn ? Lang.T("window.buy_until_worn_tip", "Buys until you have this many: what the bank holds and what is worn both count, so an Equip step after it does not make it buy again.")
+            : inUse == Step.BuyCountsToolbelt ? Lang.T("window.buy_until_toolbelt_tip", "Buys until you have this many: what the bank holds and what is in a toolbelt both count, so an Equip step after it does not make it buy again.")
+            : Lang.T("window.buy_until_tip", "Buys until the bank holds this many: what it holds already counts.");
+        _pseudoNote.Text = purchase == null ? ""
+            : item ? Lang.T("window.buy_note", "buys it through the game's shop at its price while the game is open; short of money, as many as it can pay for")
+            : Lang.F("window.buy_upgrade_note", "buys {upgrade} once, through the game's shop, while the game is open", ("upgrade", purchase.DisplayName.Text));
+        _pseudoNote.Visible = _pseudoNote.Text != "";
+    }
+
     /// <summary>For the "go to a saved queue" step: the saved queues (not the automatic copy of unsaved steps).</summary>
     static List<PickEntry<Target>> SavedQueueEntries()
     {
@@ -3248,6 +3341,18 @@ public sealed partial class QueueWindow
             if (_item.Selected is not { } toSell) { Say(Lang.T("window.pick_item_sell_first", "Pick the item to sell first.")); return; }
             Step sale = Planner.SellStep(toSell.Value, (long)_amount.Value, NewLane);
             Put(sale);
+            return;
+        }
+        if (Buying)
+        {
+            if (ChosenPurchase is not { } ware || _target.Selected is not { } picked) { Say(Lang.T("window.choose_what_buy_first", "Choose what to buy first.")); return; }
+            var give = Queue.ProvidedItem(ware);
+            Put(new Step
+            {
+                Entity = Step.BuyEntity, TargetId = ware.Id, Extra = give != null ? Queue.InUseKind(give.Value.Item) : "", Name = "Buy: " + picked.Text, Until = Until.Stops, Lane = NewLane,
+                Amount = give != null ? Math.Max(1, _amount.Value) : 1,
+                Subject = give?.Item.Id ?? "", SubjectName = give?.Item.DisplayName.GetPluralText(2) ?? "",
+            });
             return;
         }
         if (Equipping)
@@ -3618,6 +3723,7 @@ public sealed partial class QueueWindow
         int skill = s.Entity switch
         {
             Step.SellEntity => SellAt,
+            Step.BuyEntity => BuyAt,
             Step.EquipEntity => EquipAt,
             Step.UnequipEntity => UnequipAt,
             Step.SwitchEntity => SwitchAt,
@@ -3630,11 +3736,11 @@ public sealed partial class QueueWindow
         FillKinds(_untilPick, withStops: true);
         FillOrKinds();
         string wantKey = s.IsFood ? FoodKeyPrefix + s.TargetId : s.IsBait ? BaitKeyPrefix + s.TargetId : s.IsToolbelt || s.IsUnequipToolbelt ? ToolKeyPrefix + s.TargetId
-            : s.IsUnequip ? s.TargetId : Catalog.Key(s.TargetId, s.Extra);
+            : s.IsUnequip || s.IsBuy ? s.TargetId : Catalog.Key(s.TargetId, s.Extra);
         FillTargets(wantKey, suggest: false);
         // Equip for an item (or loadout) this game does not have: shown as missing, not swapped for the list's first entry
         // (saving then asks for a choice instead of quietly turning the step into another one).
-        if ((Equipping || Unequipping) && _target.SelectedKey != wantKey) _target.ShowMissing(wantKey, Lang.F("window.not_game", "{name} (not in this game)", ("name", s.Name)));
+        if ((Equipping || Unequipping || Buying) && _target.SelectedKey != wantKey) _target.ShowMissing(wantKey, Lang.F("window.not_game", "{name} (not in this game)", ("name", s.Name)));
         string foodNote = "";
         if (s.IsFood)
         {
