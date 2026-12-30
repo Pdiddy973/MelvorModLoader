@@ -35,8 +35,8 @@ public enum Until { Stops, Item, Level, Minutes, ItemLeft, Made, Times, Spent, N
     LevelBelow, ItemBelow, ItemFewer, ItemAsMany,
     // A currency (gold, Slayer Coins, Prayer Points): a goal, an "only if" and the queue's stop.
     Currency,
-    // The toolbelt holding at least N of an item, or fewer than N: an "only if", and a "Loop until" step's goal (never a
-    // plain step's: what it makes goes to the bank, and only an Equip step after it puts it in the toolbelt).
+    // The toolbelt holding at least N of an item, or fewer than N: an "only if", and a "Loop until" step's goal. "At least"
+    // is also a plain step's goal for what it puts in the toolbelt as it makes it (Step.ToToolbelt; see Queue.OwnBeltGoal).
     ToolAtLeast, ToolBelow }   // new kinds go at the end: saved queues store the number
 
 /// <summary>
@@ -830,8 +830,8 @@ public static partial class Queue
     /// <summary>True when the queue's own stop is reached right now (false when it has none).</summary>
     static bool StopReached(Game game) => StopWhen is { } g && g.Until switch
     {
-        Until.Item => OwnedOrBelted(game, g) >= g.Amount,
-        Until.ItemLeft => OwnedOrBelted(game, g) <= g.Amount,
+        Until.Item => OwnedOrBelted(game, g, null) >= g.Amount,
+        Until.ItemLeft => OwnedOrBelted(game, g, null) <= g.Amount,
         Until.Level => LevelReached(game, g),
         Until.Mastery => Mastery.Find(g.Subject) is { Done: true },
         Until.Currency => CurrencyOf(game, g.Subject) != null && Money(game, g) >= g.Amount,
@@ -2019,7 +2019,7 @@ public static partial class Queue
             // toolbelt (0.17.0): an item a toolbelt of this game has a slot for (for the Equip step and for the goal)
             if (step.IsToolbelt) return ItemOf(game, step.TargetId) is { } tool && ToolbeltFor(game, tool, step.Extra) != null;
             // (only the step's own goal: an "or" goal for such an item is left out and the step runs to its other goals)
-            if (!step.IsLoop && Goals(step).Any(g => IfIsTool(g.Until))) return false;   // (a loop's goal only)
+            if (!step.IsLoop && Goals(step).Any(g => IfIsTool(g.Until) && !OwnBeltGoal(game, step, g))) return false;   // (a loop's goal, or what the step puts in the toolbelt)
             if (step.Until == Until.ToolRunsOut && ToolbeltOfItem(game, step, step) == null) return false;
             if (step.IsEquip) return step.TargetId.StartsWith(Step.LoadoutPrefix, StringComparison.Ordinal) || ItemOf(game, step.TargetId) != null;
             // unequip (0.22.0): gear, or an item a toolbelt of this game has a slot for
@@ -2299,7 +2299,7 @@ public static partial class Queue
                 // "only if" and one of them holds now, while another lane keeps the queue going (0.19.0).
                 if (!s_laneRan.Remove(lane)
                     && !(Steps.Any(s => LaneOf(s) != lane && s.Run != RunState.Done)
-                         && mine.Any(s => s.If != null && s.Status == StepStatus.NotTaken && IfHolds(game, s.If)))) continue;
+                         && mine.Any(s => s.If != null && s.Status == StepStatus.NotTaken && IfHolds(game, s.If, s)))) continue;
                 if (s_workedThisRound) s_emptyVisited.Clear();   // this lane did something: queues that follow it are not going round for nothing
                 foreach (Step s in mine) ResetForRound(s);
                 Trace($"lane {lane} starts over");
@@ -2795,7 +2795,7 @@ public static partial class Queue
             End(step, StepStatus.NotTaken, Lang.F("queue.not_taken_if_locked", "not taken: only if {condition}, but {why}", ("condition", condition), ("why", LockedWhy(g))));
             return false;
         }
-        long now = IfNow(game, g), other = IfOther(game, g);
+        long now = IfNow(game, g, step), other = IfOther(game, g, step);
         if (Holds(g.Until, now, other)) return true;
         bool relative = IfIsRelative(g.Until);
         // Side by side: an earlier step still at work trains that skill or makes that item; it may get there first.
@@ -2818,29 +2818,33 @@ public static partial class Queue
         : IfIsTool(g.Until) ? ItemOf(game, g.Subject) is not { } tool || ToolbeltFor(game, tool, "") == null
         : ItemOf(game, g.Subject) == null || IfIsRelative(g.Until) && ItemOf(game, (g as Goal)?.Than ?? "") == null;
 
-    /// <summary>What an "only if" reads now: the level (the real one: a technique's cap does not count), the wallet's amount, the toolbelt's count or the bank's.</summary>
-    static long IfNow(Game game, IGoal g) => IfIsLevel(g.Until) ? Level(game, g) : g.Until == Until.Currency ? Money(game, g)
-        : IfIsTool(g.Until) ? InToolbelts(game, g.Subject) : OwnedOrBelted(game, g);
+    /// <summary>
+    /// What an "only if" reads now: the level (the real one: a technique's cap does not count), the wallet's amount, the
+    /// toolbelt's count or the bank's (with the toolbelt when <paramref name="where"/> puts the item there as made: see Belted).
+    /// </summary>
+    static long IfNow(Game game, IGoal g, Step? where) => IfIsLevel(g.Until) ? Level(game, g) : g.Until == Until.Currency ? Money(game, g)
+        : IfIsTool(g.Until) ? InToolbelts(game, g.Subject) : OwnedOrBelted(game, g, where);
 
     /// <summary>What it is compared with: the second item's count in the bank (two items compared), or the number.</summary>
-    static long IfOther(Game game, IGoal g) => IfIsRelative(g.Until)
-        ? OwnedOrBelted(game, (g as Goal)?.Than ?? "")
+    static long IfOther(Game game, IGoal g, Step? where) => IfIsRelative(g.Until)
+        ? OwnedOrBelted(game, (g as Goal)?.Than ?? "", where)
         : (long)g.Amount;
 
     /// <summary>
     /// For the window: what an "only if" reads right now, what it is compared with and whether it holds (Known false: no
     /// character, or not in this game). The same reading the queue uses when the step's turn comes.
     /// </summary>
-    internal static (bool Known, bool Met, long Now, long Other) IfShown(Goal g)
+    /// <param name="where">The step it belongs to, as the window has it now (never the whole queue: a step that puts nothing in the toolbelt reads the bank alone).</param>
+    internal static (bool Known, bool Met, long Now, long Other) IfShown(Goal g, Step where)
     {
         if (s_game == null || IfMissing(s_game, g)) return (false, false, 0, 0);
-        long now = IfNow(s_game, g), other = IfOther(s_game, g);
+        long now = IfNow(s_game, g, where), other = IfOther(s_game, g, where);
         return (true, Holds(g.Until, now, other), now, other);
     }
 
     /// <summary>Whether an "only if" holds now. One whose skill or item this game lacks never holds (it would read 0, and
     /// "fewer than" would then wake its lane again and again: Codex and Gemini, 0.20.0).</summary>
-    internal static bool IfHolds(Game game, IGoal g) => !IfMissing(game, g) && !(IfIsTool(g.Until) && ToolLocked(game, g.Subject)) && Holds(g.Until, IfNow(game, g), IfOther(game, g));
+    internal static bool IfHolds(Game game, IGoal g, Step? where) => !IfMissing(game, g) && !(IfIsTool(g.Until) && ToolLocked(game, g.Subject)) && Holds(g.Until, IfNow(game, g, where), IfOther(game, g, where));
 
     /// <summary>Whether a step can raise what an "only if" reads: it trains that skill (Agility for a technique), or it makes that item.</summary>
     static bool CanRaise(Game game, Step step, Goal g)
@@ -2908,10 +2912,11 @@ public static partial class Queue
             End(step, StepStatus.Skipped, Lang.F("queue.skipped_has_no_food_run", "skipped: {skill} has no food to run out of", ("skill", action.Entity.DisplayName.Text)));
             return;
         }
-        // "Until the toolbelt holds N" is a loop's goal (or an "only if"), not a plain step's: the step's own items go to the bank.
-        if (Goals(step).Any(g => IfIsTool(g.Until)))
+        // "Until the toolbelt holds N" on a plain step: only for what the step itself puts in the toolbelt as it makes it
+        // (any other step's items go to the bank). "Fewer than" is a loop's goal, or an "only if".
+        if (Goals(step).Any(g => IfIsTool(g.Until) && !OwnBeltGoal(game, step, g)))
         {
-            End(step, StepStatus.Skipped, Lang.T("queue.skipped_tool_goal_step", "skipped: \"the toolbelt holds\" is a goal for a \"Loop until\" step, or an \"only if\""));
+            End(step, StepStatus.Skipped, Lang.T("queue.skipped_tool_goal_step", "skipped: \"until the toolbelt holds\" is a goal for a step that puts what it makes in the toolbelt, or for a \"Loop until\" step"));
             return;
         }
         // "Until no X is left in the toolbelt" for an item no toolbelt of this game takes (a code from another version): never reached.
@@ -2958,12 +2963,13 @@ public static partial class Queue
                     ? Lang.F("queue.done_no_left_bank_food", "done: no {food} left in the bank (its food), nothing to do", ("food", food.DisplayName.GetPluralText(2)))
                     : Lang.T("queue.done_no_food_selected_nothing", "done: no food is selected for it, nothing to do"),
                 Until.ToolRunsOut => Lang.F("queue.done_none_toolbelt_nothing", "done: no {item} is in the toolbelt, nothing to do", ("item", already.SubjectName)),
+                Until.ToolAtLeast => Lang.F("queue.done_toolbelt_already_holds", "done: the toolbelt already holds {count:N0} {item}, nothing to do", ("count", InToolbelts(game, already.Subject)), ("item", already.SubjectName)),
                 Until.Currency => Lang.F("queue.done_already_have_currency", "done: you already have {owned:N0} {currency}, nothing to do", ("owned", Money(game, already)), ("currency", already.SubjectName)),
                 _ => Lang.F("queue.done_already_level_nothing_do", "done: {subjectName} is already level {level}, nothing to do", ("subjectName", Techniques.NameFor(already.Subject, already.SubjectName)), ("level", Level(game, already))),
             });
             return;
         }
-        // Its toolbelt already holds what its loop or its "only if" asks for (see BeltFull): it ends before a new brew is paid
+        // Its toolbelt already holds what its own goal or its loop asks for (see BeltFull): it ends before a new brew is paid
         // for, also when it carries on after a pause (Watch would stop that brew at once and throw it away).
         if (BeltFull(game, step) != null)
         {
@@ -3670,16 +3676,16 @@ public static partial class Queue
     /// Whether a loop's goal is reached: "N times" by its rounds, "for N minutes" by the time its steps really ran, the
     /// bank, levels, mastery and currency as they are now. Any other kind counts once a round is over.
     /// </summary>
-    static bool LoopGoalReached(Game game, IGoal g, int rounds, double seconds) => g.Until switch
+    static bool LoopGoalReached(Game game, Step loop, IGoal g, int rounds, double seconds) => g.Until switch
     {
         Until.Times => rounds >= g.Amount,
         Until.Minutes => seconds >= g.Amount * 60,
-        Until.Item => OwnedOrBelted(game, g) >= g.Amount,
-        Until.ItemLeft => OwnedOrBelted(game, g) <= g.Amount,
+        Until.Item => OwnedOrBelted(game, g, loop) >= g.Amount,
+        Until.ItemLeft => OwnedOrBelted(game, g, loop) <= g.Amount,
         Until.Level => LevelReached(game, g),
         Until.Mastery => Mastery.Find(g.Subject) is { Done: true },
         Until.Currency => CurrencyOf(game, g.Subject) != null && Money(game, g) >= g.Amount,
-        Until.ToolAtLeast or Until.ToolBelow => IfHolds(game, g),
+        Until.ToolAtLeast or Until.ToolBelow => IfHolds(game, g, loop),
         _ => rounds > 0,
     };
 
@@ -3740,7 +3746,7 @@ public static partial class Queue
         if (!going && loop.Inner is not { Count: > 0 })
             { End(loop, StepStatus.Skipped, Lang.T("queue.skipped_loop_empty", "skipped: the loop has no steps")); return; }
         if (!going && GoalNotInGame(game, loop) is { } missing) { End(loop, StepStatus.Skipped, missing); return; }
-        if (!going && Goals(loop).Any(g => g.Until != Until.Stops && LoopGoalReached(game, g, 0, 0)))
+        if (!going && Goals(loop).Any(g => g.Until != Until.Stops && LoopGoalReached(game, loop, g, 0, 0)))
             { End(loop, StepStatus.Done, Lang.T("queue.done_loop_nothing_to_do", "done: its goal is already reached, so the loop does not run")); return; }
         if (!going)
         {
@@ -3794,7 +3800,7 @@ public static partial class Queue
             }
             loop.LoopRounds++;
             bool worked = members.Any(Worked);
-            if (!worked || Goals(loop).Any(g => g.Until != Until.Stops && LoopGoalReached(game, g, loop.LoopRounds, loop.LoopSeconds)))
+            if (!worked || Goals(loop).Any(g => g.Until != Until.Stops && LoopGoalReached(game, loop, g, loop.LoopRounds, loop.LoopSeconds)))
             {
                 EndLoop(loop, !worked ? Lang.P("queue.done_looped_idle", loop.LoopRounds, "done: looped once (the last round did nothing)", "done: looped {count} times (the last round did nothing)")
                     : Lang.P("queue.done_looped", loop.LoopRounds, "done: looped once", "done: looped {count} times"));
@@ -3820,7 +3826,7 @@ public static partial class Queue
         bool look = loop.CheckEach == true && members.Any(m => m.JustOver);
         if (look && members.Any(m => m.Run == RunState.Running && Targets.Find(game, m.Entity) is { } action && StepDoing(action, m) && HandsOff(action))) return;
         foreach (Step m in members) m.JustOver = false;
-        if (!look || !Goals(loop).Any(g => g.Until is not (Until.Times or Until.Stops) && LoopGoalReached(game, g, loop.LoopRounds, loop.LoopSeconds))) return;
+        if (!look || !Goals(loop).Any(g => g.Until is not (Until.Times or Until.Stops) && LoopGoalReached(game, loop, g, loop.LoopRounds, loop.LoopSeconds))) return;
         if (members.Any(Worked)) loop.LoopWorked = true;
         EndLoop(loop, Lang.F("queue.done_looped_goal", "done: its goal was reached after a step (in round {round})", ("round", loop.LoopRounds + 1)));
     }
@@ -4218,20 +4224,31 @@ public static partial class Queue
 
     /// <summary>
     /// "The bank holds N" anywhere else (a loop's goal, an "only if", the queue's stop): what the bank holds, and also
-    /// what is in the toolbelt when a step of the queue puts the item there as it makes it. The bank alone would stay
-    /// near 0 then, and "until the bank holds 200" would never be reached (Codex, 0.27.0).
+    /// what is in the toolbelt when the item is put there as it is made. The bank alone would stay near 0 then, and
+    /// "until the bank holds 200" would never be reached (Codex, 0.27.0). Only where that happens (see <see cref="Belted"/>):
+    /// a step's "only if" by that step, a loop's goal or "only if" by the loop's steps, the queue's stop (where null) by
+    /// any step. Another step putting it in the toolbelt does not change what an unrelated "only if" reads (PR 27 review).
     /// </summary>
-    static long OwnedOrBelted(Game game, IGoal g) => OwnedOrBelted(game, g.Subject);
-    static long OwnedOrBelted(Game game, string itemId)
+    static long OwnedOrBelted(Game game, IGoal g, Step? where) => OwnedOrBelted(game, g.Subject, where);
+    static long OwnedOrBelted(Game game, string itemId, Step? where)
     {
         if (ItemOf(game, itemId) is not { } item) return 0;
         long bank = Bank(game)?.Inventory.GetQuantity(item) ?? 0;
-        return Belted(game, itemId) ? bank + InToolbelts(game, itemId) : bank;
+        return Belted(game, itemId, where) ? bank + InToolbelts(game, itemId) : bank;
     }
 
-    /// <summary>A step of the queue (or of a loop in it) puts this item in the toolbelt as it makes it.</summary>
-    static bool Belted(Game game, string itemId) =>
-        Steps.Concat(Steps.SelectMany(s => s.Inner ?? new List<Step>())).Any(s => s.ToToolbelt == true && BeltProduct(game, s)?.Id == itemId);
+    /// <summary>
+    /// Whether the item goes in the toolbelt as it is made, as seen from <paramref name="where"/>: that step itself puts it
+    /// there; for a loop, one of its steps (the running ones and the ones it holds); null, the whole queue: any step.
+    /// </summary>
+    static bool Belted(Game game, string itemId, Step? where)
+    {
+        IEnumerable<Step> steps;
+        if (where == null) steps = Steps.Concat(Steps.SelectMany(s => s.Inner ?? new List<Step>()));
+        else if (!where.IsLoop) steps = new[] { where };
+        else steps = MembersOf(where).Concat(where.Inner ?? new List<Step>());   // (running or not: one edited while it ran may differ)
+        return steps.Any(s => s.ToToolbelt == true && BeltProduct(game, s)?.Id == itemId);
+    }
 
     /// <summary>What the bank holds, and for a step that puts what it makes in the toolbelt also what is in it.</summary>
     static long OwnedHere(Game game, Step step, IGoal g) =>
@@ -4260,7 +4277,8 @@ public static partial class Queue
     {
         foreach (IGoal g in Goals(step))
         {
-            g.OwnedAtStart = Owned(game, g);
+            // (as Counted reads it: with the toolbelt for a step that fills it, or side by side it would start from the bank alone)
+            g.OwnedAtStart = (int)Math.Min(int.MaxValue, OwnedHere(game, step, g));
             g.GainedAtStart = Gained(g);
             g.DoneAtStart = DoneBy(step.Entity);
             g.SpentAtStart = SpentOf(step, g);
@@ -4540,20 +4558,36 @@ public static partial class Queue
     static bool Reached(Game game, Step step) => Goals(step).Any(g => Reached(game, step, g)) || BeltFull(game, step) != null;
 
     /// <summary>
-    /// A step that puts what it makes in the toolbelt, as it runs: the toolbelt now holds as many of it as its loop's goal
-    /// ("until the toolbelt holds 300") or its own "only if the toolbelt holds fewer than 300" asks for, so the step ends
-    /// there instead of going on to its own goal (until it stops by itself: the last herb, far past the 300). Null: not so.
+    /// A step that puts what it makes in the toolbelt, as it runs: the toolbelt now holds as many of it as its own goal or
+    /// its loop's goal ("until the toolbelt holds 300") asks for, so the step ends there instead of going on to its other
+    /// goals (until it stops by itself: the last herb, far past the 300). Null: not so. Its "only if" only decides whether
+    /// it starts: "50 times, only if the toolbelt holds fewer than 20" makes the 50 (PR 27 review).
     /// </summary>
     static IGoal? BeltFull(Game game, Step step)
     {
         if (BeltProduct(game, step) is not { } item) return null;
         long now = InToolbelts(game, item.Id);
-        if (step.If is { Until: Until.ToolBelow } only && only.Subject == item.Id && now >= only.Amount) return only;
+        foreach (IGoal g in Goals(step))
+            if (g.Until == Until.ToolAtLeast && g.Subject == item.Id && now >= BeltTarget(game, g)) return g;
         if (step.IsMember && LoopOf(step) is { } loop)
             foreach (IGoal g in Goals(loop))
-                if (g.Until == Until.ToolAtLeast && g.Subject == item.Id && now >= g.Amount) return g;
+                if (g.Until == Until.ToolAtLeast && g.Subject == item.Id && now >= BeltTarget(game, g)) return g;
         return null;
     }
+
+    /// <summary>
+    /// What "until the toolbelt holds N" waits for: N, or 1 for an item that does not stack in a toolbelt (a tool): only one
+    /// ever goes in (see PutMadeInToolbelt), and a higher number would never be reached.
+    /// </summary>
+    static double BeltTarget(Game game, IGoal g) =>
+        ItemOf(game, g.Subject) is { } item && item.Capabilities.TryGet<ToolbeltCapability>(out var cap) && !cap.CanEquipQuantity ? Math.Min(g.Amount, 1) : g.Amount;
+
+    /// <summary>For the forecast: what the toolbelt adds to "the bank holds" of an item, as the step's "only if" reads it (0: nothing, see Belted).</summary>
+    internal static long BeltedExtra(Game game, string itemId, Step step) => Belted(game, itemId, step) ? InToolbelts(game, itemId) : 0;
+
+    /// <summary>"Until the toolbelt holds N" as a plain step's goal: only for the item the step itself puts in the toolbelt as it makes it.</summary>
+    internal static bool OwnBeltGoal(Game game, Step step, IGoal g) =>
+        g.Until == Until.ToolAtLeast && !step.IsLoop && BeltProduct(game, step)?.Id == g.Subject;
 
     /// <summary>A running loop's working step: the loop it belongs to (the first step above it that is not one of them).</summary>
     static Step? LoopOf(Step member)
@@ -4579,15 +4613,16 @@ public static partial class Queue
         Until.FoodRunsOut => FoodLeft(game, step) == 0,   // (a skill with no food slot never runs out)
         Until.ToolRunsOut => ToolLeft(game, step, g) == 0,   // (nor does an item no toolbelt takes)
         Until.Currency => CurrencyOf(game, g.Subject) != null && Money(game, g) >= g.Amount,
+        Until.ToolAtLeast => InToolbelts(game, g.Subject) >= BeltTarget(game, g),   // (what the step puts in as it makes it: see OwnBeltGoal)
         _ => false,
     };
 
     /// <summary>Goals that read a number off the game (the bank, a level, a constellation): already reached before the step starts means nothing to do.</summary>
-    static bool ReadsTheGame(IGoal g) => g.Until is Until.Item or Until.Level or Until.ItemLeft or Until.Nodes or Until.Mastery or Until.FoodRunsOut or Until.ToolRunsOut or Until.Currency;
+    static bool ReadsTheGame(IGoal g) => g.Until is Until.Item or Until.Level or Until.ItemLeft or Until.Nodes or Until.Mastery or Until.FoodRunsOut or Until.ToolRunsOut or Until.Currency or Until.ToolAtLeast;
 
     /// <summary>"done" with the reason when the step's second goal ended it (the first one is the plain "done").</summary>
     static string DoneText(Game game, Step step) =>
-        !Goals(step).Any(g => Reached(game, step, g)) && BeltFull(game, step) is { } full
+        !Goals(step).Any(g => g.Until != Until.ToolAtLeast && Reached(game, step, g)) && BeltFull(game, step) is { } full
             ? Lang.F("queue.done_toolbelt_full", "done: the toolbelt holds {count:N0} {item}", ("count", InToolbelts(game, full.Subject)), ("item", full.SubjectName))
         : step.Until == Until.FoodRunsOut && Reached(game, step, step) ? Lang.T("queue.done_food_ran_out", "done: the food ran out")
         : step.Until == Until.ToolRunsOut && Reached(game, step, step) ? Lang.F("queue.done_toolbelt_ran_out", "done: no {item} left in the toolbelt", ("item", step.SubjectName))
@@ -4630,6 +4665,9 @@ public static partial class Queue
         Until.Mastery => Mastery.Find(g.Subject) is { } task ? Lang.F("queue.mastery_task", "mastery task {progressText}", ("progressText", Mastery.ProgressText(task))) : Lang.T("queue.mastery_task_not_game", "mastery task not in this game"),
         Until.FoodRunsOut => FoodText(game, step),
         Until.ToolRunsOut => ToolText(game, step, g),
+        Until.ToolAtLeast => step.HasOthers
+            ? Lang.F("progress.tool_named", "{now:N0} / {amount:N0} {item} in the toolbelt", ("now", InToolbelts(game, g.Subject)), ("amount", g.Amount), ("item", g.SubjectName))
+            : Lang.F("progress.tool", "{now:N0} / {amount:N0} in the toolbelt", ("now", InToolbelts(game, g.Subject)), ("amount", g.Amount)),
         Until.Currency => CurrencyOf(game, g.Subject) == null ? Lang.T("queue.currency_not_game", "currency not in this game") : $"{Money(game, g):N0} / {g.Amount:N0} {g.SubjectName}",
         _ => Clock(step.Seconds),
     };

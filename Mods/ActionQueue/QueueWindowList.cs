@@ -718,6 +718,12 @@ public sealed partial class QueueWindow
 
     // ---------------------------------------------------------------- pictures
 
+    /// <summary>
+    /// The Goal column's text: a step that puts what it makes in the toolbelt starts with a mark, as the column cuts off the
+    /// end of a long goal (where ", into the toolbelt as made" is) at the window's usual width (PR 27 review). The tooltip has it all.
+    /// </summary>
+    static string GoalCell(Step s) => s.ToToolbelt == true && !s.IsInstant ? Lang.F("window.goal_into_toolbelt", "[toolbelt] {goal}", ("goal", s.Goal)) : s.Goal;
+
     readonly Dictionary<string, Texture2D?> _icons = new();
 
     /// <summary>The picture in front of a step: its skill's (a fight: Combat's), or for a sale or an equip the item's.</summary>
@@ -795,6 +801,7 @@ public sealed partial class QueueWindow
         string key = equip == null ? "" : equip.TargetId;
         if (key != _thenEquipFor) { _thenEquipFor = key; _thenEquip.SetPressedNoSignal(false); }
         _thenEquip.Visible = equip != null;
+        RefreshBeltKinds();
         if (equip == null) return;
         bool locked = equip.IsToolbelt && _game != null && Queue.ToolLocked(_game, equip.TargetId);
         _thenEquip.RemoveThemeColorOverride("font_color");

@@ -430,8 +430,12 @@ never puts more in from the bank by itself. What the queue does with it:
     goals of a "Loop until" step (see LOOP UNTIL) and kinds of "only if" (see ONLY IF), for any
     skill's toolbelt items: potions, oven mitts, utilities, tools. A tool or other item that is
     not used up counts 0 or 1 ("only if the toolbelt holds fewer than 1" = it is not in). They count only what is in
-    the toolbelt, not the bank, so they are not offered as a plain step's goal: what a step
-    makes goes to the bank first. To top a slot up to 50: a loop of "Herblore: Farming potion
+    the toolbelt, not the bank. "The toolbelt holds this many" is also a plain step's goal (or
+    "or" goal), but only for what the step itself makes with "put them in the toolbelt as they
+    are made" ticked (see below): what any other step makes goes to the bank. "Herblore:
+    Farming potion until the toolbelt holds 50 Farming Potions", ticked, stops at 50 (a brew
+    being bottled is finished first); already 50 when its turn comes, it says so and does not
+    run. To top a slot up to 50 with a loop instead: a loop of "Herblore: Farming potion
     10 times" with "put them in the Farming toolbelt as they are made" ticked, "again until the
     toolbelt holds 50 Farming Potions". Already 50 when its turn comes: the
     loop does not run. A slot you have not unlocked yet (or a potion whose requirement you do
@@ -450,9 +454,12 @@ queue ends. Tick "or" and add "a toolbelt item runs out" for a potion to watch b
     makes something for a toolbelt (a Herblore potion, oven mitts). Ticked, the step itself puts
     what the bank holds of it into its toolbelt slot each time it is looked at while it runs,
     and once more as it ends, also while the game is closed; no Equip step is needed. The list
-    shows it as "..., into the toolbelt as made"; Edit shows the box ticked. "The bank holds
-    this many" of that item counts the ones in the toolbelt too, as the step's goal, a loop's
-    goal, an "only if" and the queue's stop, so they still end. While the slot is locked (or
+    shows it as "[toolbelt] ..., into the toolbelt as made"; Edit shows the box ticked. "The
+    bank holds this many" of that item counts the ones in the toolbelt too, so they still end:
+    as the step's own goal and its own "only if", as the goal or "only if" of a loop that holds
+    such a step, and as the queue's stop. The "only if" of any other step still counts the bank
+    alone. With "Run steps side by side", the step's "until I own N" starts from what the bank
+    and the toolbelt hold together. While the slot is locked (or
     the item's requirement is not met, such as a level for Agility or Hunting gear) the step
     is skipped and says so; the box then says so in red when you tick it. Untick it to make
     them for the bank. Any of it the bank already held goes in too. A tool goes in once, and
@@ -585,13 +592,13 @@ is level 85+, so no coal is mined for Dragonite Bars before you can mine the ore
   - The two about the toolbelt count what is in the skill's toolbelt slot, not what the bank
     holds (for a fight: the toolbelt of the loadout in use). To keep a potion topped up: make
     50 Farming potions only if the toolbelt holds fewer than 20 of them, with "put them in the
-    Farming toolbelt as they are made" ticked. With "Repeat the queue" on, put this step in a
+    Farming toolbelt as they are made" ticked. The "only if" decides only whether the step
+    starts: once taken, it makes its 50. To stop it at a number instead, give it the goal
+    "until the toolbelt holds 70 Farming Potions" (see TOOLBELT). With "Repeat the queue" on, put this step in a
     lane of its own next to a lane that keeps going: it starts again each time the toolbelt
     runs low. In a queue where nothing else is left to do, a full toolbelt ends the queue.
     While the slot is locked (or the potion's requirement is not met), the step is not taken,
     and says so: the potions could not go in, and it would only make more of them each round.
-    A step taken that puts the potions in as they are made also stops once the toolbelt
-    holds that number, not only at its own goal.
   - The two that compare two items make a pair that takes turns, round after round: make 1,000
     Air Runes only if the bank holds fewer Air Runes than Earth Runes, and 1,000 Earth Runes
     only if it holds at least as many Air Runes as Earth Runes. On a tie the second step is
@@ -755,7 +762,7 @@ Press "Saved queues" at the top of the window.
     AQ11:...; with a loadout for each monster, AQ12:...; with a currency as a goal, an "only
     if" or the stop, AQ14:...; with a hunt's own trap or bait, AQ15:...; with a "Loop until"
     step, AQ17:...; with a fishing step's own priority fish or bait, AQ18:...; with a Buy
-    step, AQ19:...; with a loop's goal or an "only if" about how many the toolbelt holds, or a
+    step, AQ19:...; with a goal or an "only if" about how many the toolbelt holds, or a
     step that puts what it makes in the toolbelt, AQ20:...). Paste it in a chat. A
     version older than 0.10 cannot read an AQ2 code, one older than 0.12 an AQ3 code, one
     older than 0.13 an AQ4 code, one older than 0.15 an AQ5 code, one older than 0.17 an AQ6

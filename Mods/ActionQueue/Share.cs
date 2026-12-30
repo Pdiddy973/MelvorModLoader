@@ -76,6 +76,8 @@ public static class Share
     static bool Uses022(Step s) => s.IsUnequip;
     static bool Uses023(Step s) => s.Loadouts is { Count: > 0 };
     static bool UsesCurrency(Step s) => s.Until == Until.Currency || s.Others.Any(g => g.Until == Until.Currency) || s.If?.Until == Until.Currency;
+    /// <summary>A toolbelt goal a plain step cannot have: "fewer than", or "holds N" on a step that does not put what it makes in the toolbelt.</summary>
+    static bool StepTool(PackedStep s, int until) => Queue.IfIsTool((Until)until) && !((Until)until == Until.ToolAtLeast && s.Q == true);
     static bool UsesToolIf(Step s) => s.ToToolbelt == true || Queue.IfIsTool(s.Until) || s.Others.Any(g => Queue.IfIsTool(g.Until)) || s.If is { } c && Queue.IfIsTool(c.Until);
     static bool UsesHuntSetup(Step s) => s.Entity == Step.HuntingId && (s.Mode != null || s.Bait != null);
     static bool UsesBuy(Step s) => s.IsBuy;
@@ -286,7 +288,7 @@ public static class Share
                 || Queue.CleanLoadouts(RulesOf(s.G)) is not { } clean || clean.Count != s.G.Count)
             || s.I != null && (!outer || s.E != Step.LoopEntity)   // (a loop with no steps is kept: it is skipped when it runs)
             || s.E == Step.LoopEntity && (s.I == null || !outer)
-            || s.E != Step.LoopEntity && (Queue.IfIsTool((Until)s.U) || s.O != null && Queue.IfIsTool((Until)s.O.U) || s.P != null && s.P.Any(g => Queue.IfIsTool((Until)g.U)))   // (a loop's goal only)
+            || s.E != Step.LoopEntity && (StepTool(s, s.U) || s.O != null && StepTool(s, s.O.U) || s.P != null && s.P.Any(g => StepTool(s, g.U)))   // (a loop's goal, or "until the toolbelt holds" what the step puts in it)
             || s.Y != null && s.E != Step.LoopEntity
             || s.Q != null && s.E is Step.SellEntity or Step.EquipEntity or Step.UnequipEntity or Step.SwitchEntity or Step.LoopEntity   // (an action's)
             || s.E == Step.LoopEntity && (!Step.LoopKind((Until)s.U) || s.O != null && !Step.LoopKind((Until)s.O.U) || s.P != null && s.P.Any(g => !Step.LoopKind((Until)g.U))))   // (goals the window offers a loop)

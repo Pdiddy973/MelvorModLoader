@@ -268,7 +268,7 @@ public static class Planner
             // A step that is over in this run and will not come round again makes nothing more (Codex and Gemini, round 2).
             if (step.Run == RunState.Done && (Queue.Running || Queue.Paused) && !Queue.LaneRepeats(Math.Clamp(step.Lane, 1, Queue.MaxLanes))) continue;
             // A step that has started carries on whatever its "only if" says now (the queue never drops it then).
-            if (step.If is { } condition && !step.Ran && step.SecondsBefore <= 0 && !WouldBeTaken(game, condition, byId, Now)) continue;
+            if (step.If is { } condition && !step.Ran && step.SecondsBefore <= 0 && !WouldBeTaken(game, step, condition, byId, Now)) continue;
             if (step.IsSell)
             {
                 if (step.Run != RunState.Done && byId.TryGetValue(step.TargetId, out Item? sold)) stock[sold] = Math.Min(Now(sold), (long)Math.Max(0, step.Amount));
@@ -313,11 +313,16 @@ public static class Planner
     /// Whether a step's "only if" would hold by the forecast: items read from the forecast stock (an item it does not
     /// follow, as the bank holds it now), a level, the wallet or the toolbelt as it is now. Something this game lacks never holds.
     /// </summary>
-    static bool WouldBeTaken(Game game, Goal condition, Dictionary<string, Item> byId, Func<Item, long> now)
+    static bool WouldBeTaken(Game game, Step step, Goal condition, Dictionary<string, Item> byId, Func<Item, long> now)
     {
-        if (Queue.IfReadsNow(condition.Until)) return Queue.IfHolds(game, condition);
-        long Count(string? id) => id != null && byId.TryGetValue(id, out Item? item) ? now(item)
-            : Queue.ItemOf(game, id ?? "") is { } other ? Bank(game)?.Inventory.GetQuantity(other) ?? 0 : -1;
+        if (Queue.IfReadsNow(condition.Until)) return Queue.IfHolds(game, condition, step);
+        // (with the toolbelt when this step puts the item there as made, as the queue reads it: see Queue.Belted)
+        long Count(string? id)
+        {
+            if (id == null) return -1;
+            long n = byId.TryGetValue(id, out Item? item) ? now(item) : Queue.ItemOf(game, id) is { } other ? Bank(game)?.Inventory.GetQuantity(other) ?? 0 : -1;
+            return n < 0 ? n : n + Queue.BeltedExtra(game, id, step);
+        }
         long a = Count(condition.Subject), b = Queue.IfIsRelative(condition.Until) ? Count(condition.Than) : (long)condition.Amount;
         return a >= 0 && b >= 0 && Queue.Holds(condition.Until, a, b);
     }
