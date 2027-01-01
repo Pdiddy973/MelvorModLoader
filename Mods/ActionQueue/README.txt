@@ -64,7 +64,8 @@ columns' widths; a double-click on one puts the normal widths back. All of it is
      (Climbing, Jumping...; see AGILITY TECHNIQUES).
      Astrology has two more goals (see ASTROLOGY). Every skill also has "a mastery task
      is complete" (see MASTERY TASKS). A fight, Thieving and Agility also have "the food
-     runs out" (see FOOD). A skill that uses up potions or oven mitts also has "a toolbelt
+     runs out" (see FOOD), and a fight also has "only this many Prayer Points are left"
+     (see PRAYER POINTS). A skill that uses up potions or oven mitts also has "a toolbelt
      item runs out" (see TOOLBELT). "I have this much currency" waits for your wallet
      (see CURRENCY).
   2b. Tick "or" to give the step a second goal: a row "or until ..." appears. "+ or" at
@@ -403,6 +404,16 @@ A fight, Thieving and Agility each eat from their own food box. Two things work 
     fits. With no food chosen, or none left, the step ends at once and says so.
 Example (start over at the end ON): Cooking: Shrimp, make 200 more -> Equip: Shrimp for
 Thieving -> Thieving: Bandit Chief until the food runs out -> again.
+
+
+PRAYER POINTS
+-------------
+"Only this many Prayer Points are left" ends a fight before its prayers run dry, e.g. fight
+until the food runs out, or until only 9 Prayer Points are left. It is reached at the number
+or below it, so a fight that starts there is done at once.
+  - One use can take more than one point: with a prayer that costs 5, 0 may never be reached
+    (3 are left and the prayer cannot use them). The number starts at 9 because no prayer
+    costs more than 10.
 
 
 BAIT
@@ -778,7 +789,8 @@ Press "Saved queues" at the top of the window.
     if" or the stop, AQ14:...; with a hunt's own trap or bait, AQ15:...; with a "Loop until"
     step, AQ17:...; with a fishing step's own priority fish or bait, AQ18:...; with a Buy
     step, AQ19:...; with a goal or an "only if" about how many the toolbelt holds, or a
-    step that puts what it makes in the toolbelt, AQ20:...). Paste it in a chat. A
+    step that puts what it makes in the toolbelt, AQ20:...; with "only this many Prayer
+    Points are left", AQ21:...). Paste it in a chat. A
     version older than 0.10 cannot read an AQ2 code, one older than 0.12 an AQ3 code, one
     older than 0.13 an AQ4 code, one older than 0.15 an AQ5 code, one older than 0.17 an AQ6
     code, one older than 0.18 an AQ7 code, one older than 0.19 an AQ8 code, one older than

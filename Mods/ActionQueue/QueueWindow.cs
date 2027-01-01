@@ -23,7 +23,11 @@ public sealed partial class QueueWindow
         Lang.T("window.tool_runs_out", "a toolbelt item runs out"),
     }.Select((name, i) => ((Until)i, name)).Append((Until.Currency, Lang.T("window.currency_goal", "I have this much currency")))
         .Append((Until.ToolAtLeast, Lang.T("window.tool_goal", "the toolbelt holds this many of an item")))
-        .Append((Until.ToolBelow, Lang.T("window.tool_below_goal", "the toolbelt holds fewer than this many"))).ToArray();
+        .Append((Until.ToolBelow, Lang.T("window.tool_below_goal", "the toolbelt holds fewer than this many")))
+        .Append((Until.PrayerLeft, Lang.T("window.prayer_left", "only this many Prayer Points are left"))).ToArray();
+
+    /// <summary>"Only this many Prayer Points are left" starts at 9: no prayer costs more than 10, so any of them gets there.</summary>
+    const int PrayerLeftStart = 9;
 
     /// <summary>One theme for the window and for the popups of its pick lists (a popup is a window of its own).</summary>
     static readonly Theme s_theme = Style.Build();
@@ -493,7 +497,7 @@ public sealed partial class QueueWindow
             orLabel.CustomMinimumSize = new Vector2(50, 0);
             row.Row.AddChild(orLabel);
             FillKinds(row.Pick, withStops: false);
-            row.Pick.ItemSelected += _ => { OrChanged(row); FillTasks(); FillTools(); TickBeltBox(row.Kind); };
+            row.Pick.ItemSelected += _ => { OrChanged(row); if (row.Kind == Until.PrayerLeft) row.Amount.Value = PrayerLeftStart; FillTasks(); FillTools(); TickBeltBox(row.Kind); };
             row.Row.AddChild(row.Pick);
             row.Row.AddChild(row.Amount);
             row.Item.Control.CustomMinimumSize = new Vector2(280, 0);
@@ -2835,6 +2839,8 @@ public sealed partial class QueueWindow
     /// <summary>The skills that eat food (each has a food box), by entity id: their steps can wait for the food to run out.</summary>
     readonly HashSet<string> _foodSkills = new();
     bool HasFood => !Pseudo && _skillPick.Selected >= 0 && _skillPick.Selected < _skills.Count && _foodSkills.Contains(_skills[_skillPick.Selected].Entity.Id);
+    /// <summary>A fight is chosen: its prayers use up Prayer Points.</summary>
+    bool HasPrayer => !Pseudo && _skillPick.Selected >= 0 && _skillPick.Selected < _skills.Count && _skills[_skillPick.Selected].Action is GamesByMalcs.Melvor2.Entities.Combat.CombatActionComponent;
     /// <summary>The chosen skill uses up toolbelt items (potions, oven mitts...): its steps can wait for one to run out.</summary>
     bool HasTool => !Pseudo && _skillPick.Selected >= 0 && _skillPick.Selected < _skills.Count && _usedUp.TryGetValue(_skills[_skillPick.Selected].Entity.Id, out var used) && used.Count > 0;
     /// <summary>Equip, and a toolbelt item is picked (0.17.0): the step puts it in its skill's toolbelt.</summary>
@@ -2864,6 +2870,7 @@ public sealed partial class QueueWindow
             if (kind == Until.Stops && !withStops) continue;
             if (kind is Until.Nodes or Until.Event && !astrology) continue;
             if (kind == Until.FoodRunsOut && !food) continue;
+            if (kind == Until.PrayerLeft && !HasPrayer) continue;
             if (kind == Until.ToolRunsOut && !tool) continue;
             if (Looping && !Step.LoopKind(kind)) continue;
             // (a loop's goal, or an "only if": a step's own items go to the bank, unless it puts them in the toolbelt as made)
@@ -2983,7 +2990,7 @@ public sealed partial class QueueWindow
         _toolPick.Control.Visible = kind == Until.ToolRunsOut || Queue.IfIsTool(kind);
         _toolPick.Control.TooltipText = ToolTip(kind);
         _currencyPick.Visible = kind == Until.Currency;
-        _amount.MinValue = kind == Until.ItemLeft ? 0 : 1;
+        _amount.MinValue = kind is Until.ItemLeft or Until.PrayerLeft ? 0 : 1;
         if (kind == Until.ItemLeft && _lastKind != Until.ItemLeft)
         {
             // Counting down is mostly about food in a fight: offer the food the character is eating, and a small number.
@@ -3003,6 +3010,7 @@ public sealed partial class QueueWindow
         if (kind == Until.Minutes && _lastKind != Until.Minutes && _amount.Value >= 1000) _amount.Value = 30;
         // (a potion slot is topped up by the dozen, not by the 1000 another goal had)
         if (Queue.IfIsTool(kind) && !Queue.IfIsTool(_lastKind) && _amount.Value >= 1000) _amount.Value = 50;
+        if (kind == Until.PrayerLeft && _lastKind != Until.PrayerLeft) _amount.Value = PrayerLeftStart;
         _lastKind = kind;
         _levelPick.Visible = kind == Until.Level;
         _nodePick.Visible = kind == Until.Nodes;
@@ -3063,7 +3071,7 @@ public sealed partial class QueueWindow
         r.Node.Visible = kind == Until.Nodes;
         r.Event.Visible = kind == Until.Event;
         r.Task.Control.Visible = kind == Until.Mastery;
-        r.Amount.MinValue = kind == Until.ItemLeft ? 0 : 1;
+        r.Amount.MinValue = kind is Until.ItemLeft or Until.PrayerLeft ? 0 : 1;
         r.Amount.Suffix = kind == Until.Minutes ? Lang.T("window.plan.min", " min") : "";
         // (a big number from another kind becomes 99 before the limit would cut it to 999)
         if (kind == Until.Level && r.Amount.Value > 999) r.Amount.Value = 99;
