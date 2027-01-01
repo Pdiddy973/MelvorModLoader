@@ -127,7 +127,7 @@ first: press it twice. "Start the queue" waits until there is a step, and while 
 runs it reads "Pause the queue".
 Under the list, "Queue options" opens what you set once: what the character does while the
 queue waits and after it, "Also when the queue is not running", the game's Create button,
-"Finish the Herblore brew before the next step",
+"Finish the Herblore brew before the next step", "Keep the bottom bar steady while the queue runs",
 "Stop the queue when" and "When it ends, start the saved queue". Closed, its row says in a
 few words what is set there.
 "Finish the Herblore brew before the next step" (off until you tick it): one Herblore brew is
@@ -138,6 +138,12 @@ bottles, and each of them uses its ingredients as usual (when they run out, the 
 A goal that uses something up ("only N left", "until N are used") still ends at once, and so
 does the game's Stop button. "Stop the queue when" set to "at once" doesn't wait for it either.
 After Pause and Start the step goes on with the same brew.
+"Keep the bottom bar steady while the queue runs" (off until you tick it): the game's bottom bar
+starts its items and XP per hour over with each action and closes when one stops, so with a loop
+or short steps it empties and jumps all the time. With this ticked it stays open between two
+steps, its parts keep their place, and its rates cover the whole tracking period chosen in the
+bar (10 minutes, for example). For that the bar's own "current only" button is switched off while
+the queue runs. In a loop over several skills the bar still changes to the skill that runs.
 To change a step, double-click it (or select it and press "Edit", the first button under the
 list): the step is shown in the form above and its row in the list is marked. Change
 what you like and press "Save step N": it stays in its place ("Cancel" leaves it as it
@@ -692,6 +698,7 @@ level. "A skill reaches this level" lists them right after Agility, e.g. run a c
 WHEN THE QUEUE WAITS OR ENDS
 ----------------------------
 Under "Queue options" (below the list): "While waiting, and when done, do" [skill] [action].
+Without the Multitask mod's slots it reads "When done, do", as only that part applies then.
 Pick something there (or press "Use my current action") and your character never stands
 still:
   - While every step that is left is waiting (for materials, for its skill to be free),
@@ -702,7 +709,7 @@ still:
   - It is not started when it would use up what a waiting step needs.
   - Press Stop on it in the game and the queue leaves it alone until you start the queue
     again. If it is a fight and your character dies, it does not walk back in.
-  - "Also when the queue is not running" (a check box under it, off by default): the
+  - "Also when the queue is not running" (a check box next to it, off by default): the
     action then also runs while the queue is paused, finished or not used at all,
     whenever your character does nothing. Press Stop on it (or on anything else) and it
     waits until you start something yourself; when that ends, it comes back. It waits a

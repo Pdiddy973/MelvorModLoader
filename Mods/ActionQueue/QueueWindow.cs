@@ -182,10 +182,14 @@ public sealed partial class QueueWindow
     readonly OptionButton _idleSkill = new() { CustomMinimumSize = new Vector2(170, 0) };
     readonly PickList<Target> _idleTarget = new(Lang.T("window.choose_what_do", "Choose what to do"), s_theme);
     readonly Label _idleState = Style.Label("", Style.Muted, 12);
+    readonly Label _idleLabel = Style.Label("", Style.Muted);
+    /// <summary>Whether the idle action's words last spoke of waiting steps too (see <see cref="PaintIdleWords"/>).</summary>
+    bool? _idleWaits;
     readonly CheckBox _idleAlways = new() { Text = Lang.T("window.also_when_queue_not_running", "Also when the queue is not running") };
     readonly CheckBox _gameCreate = new() { Text = Lang.T("window.game_create_button_adds_queue", "The game's Create button adds to the queue") };
     readonly CheckBox _queueButton = new() { Text = Lang.T("window.show_queue_button", "Show the \"+ Queue\" button on the game's recipe pages") };
     readonly CheckBox _finishBrew = new() { Text = Lang.T("window.finish_brew", "Finish the Herblore brew before the next step") };
+    readonly CheckBox _steadyBar = new() { Text = Lang.T("window.steady_bar", "Keep the bottom bar steady while the queue runs") };
     /// <summary>0.25.0 (TiberXtreme on Nexus): new steps from this window go to the top of the list (of their lane).</summary>
     readonly CheckBox _addTop = new() { Text = Lang.T("window.add_top", "Add at the top") };
 
@@ -628,29 +632,8 @@ public sealed partial class QueueWindow
         _table.AddChild(_innerMenu);
         body.AddChild(_table);
 
-        // -- the idle action
-        var idleRow = new HBoxContainer();
-        idleRow.AddThemeConstantOverride("separation", 10);
-        Label idleLabel = Style.Label(Lang.T("window.while_waiting_when_done_do", "While waiting, and when done, do"), Style.Muted);
-        idleLabel.MouseFilter = Control.MouseFilterEnum.Stop;
-        idleLabel.TooltipText = Lang.T("window.your_character_never_stands_still", "Your character never stands still: this runs while every step that is left is waiting\n(for materials, for its skill to be free...) and goes on after the queue has finished.\nIt only takes a free slot, never one of your own actions, and stops when a step needs the place.");
-        idleRow.AddChild(idleLabel);
-        _idleSkill.TooltipText = idleLabel.TooltipText;
-        _idleSkill.ItemSelected += i => { if (!_syncing) { if (i <= 0) Queue.SetIdle(null); else { FillIdleTargets(null); PickIdle(); } } };
-        _idleTarget.Picked += _ => PickIdle();
-        _idleTarget.Control.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        _idleTarget.Control.CustomMinimumSize = new Vector2(220, 0);
-        idleRow.AddChild(_idleSkill);
-        idleRow.AddChild(_idleTarget.Control);
-        Button idleNow = MakeButton(Lang.T("window.use_my_current_action", "Use my current action"), UseCurrentForIdle);
-        idleNow.TooltipText = Lang.T("window.uses_skill_action_your_character", "Uses the skill and the action your character is performing right now.");
-        idleRow.AddChild(idleNow);
-        _optionsBox.AddChild(idleRow);
-        var optionRow = new HBoxContainer();
-        optionRow.AddThemeConstantOverride("separation", 24);
-        _idleAlways.TooltipText = Lang.T("window.idle_action_above_also_runs", "ON: the idle action above also runs while the queue is paused, finished or not used at all,\nwhenever your character does nothing. Press Stop on it in the game and it waits until you start something yourself.\nOFF: it only runs while the queue runs and after the queue has finished.");
-        _idleAlways.Toggled += on => { if (!_syncing) Queue.SetIdleAlways(on); };
-        optionRow.AddChild(_idleAlways);
+        // -- the tick boxes, side by side, as many in a line as the window's width has room for.
+        HFlowContainer optionRow = SideBySideRow(10);
         _gameCreate.TooltipText = Lang.T("window.smithing_crafting_fletching_runecrafting_beastcrafting", "ON: on the Smithing, Crafting, Fletching, Runecrafting, Beastcrafting, Cooking and Herblore pages,\nthe game's Create button (it then reads \"Add to queue\") puts the recipe at the end of the queue, with the\nstop option you chose there. With nothing left in the queue, it starts the recipe through the queue.\nThe \"+ Queue\" button in its right end always adds to the queue, even when you lack the materials yet.");
         _gameCreate.Toggled += on => { if (!_syncing) Queue.SetGameCreate(on); };
         optionRow.AddChild(_gameCreate);
@@ -660,13 +643,38 @@ public sealed partial class QueueWindow
         _removeDone.Disabled = true;
         _optionsBox.AddChild(optionRow);
         _queueButton.TooltipText = Lang.T("window.show_queue_button.tip", "ON: the recipe pages show \"+ Queue\" in the right end of the game's Create button.\nOFF: the button is hidden. Steps can still be added in this window, or with Create\nwhen \"The game's Create button adds to the queue\" is ticked.");
-        _queueButton.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
         _queueButton.Toggled += on => { if (!_syncing) Queue.SetHideQueueButton(!on); };
-        _optionsBox.AddChild(_queueButton);
+        optionRow.AddChild(_queueButton);
         _finishBrew.TooltipText = Lang.T("window.finish_brew.tip", "One Herblore brew fills 10 bottles.\nON: a step whose goal is reached in the middle of the bottling fills the rest of that brew first. That is up to 9 more bottles,\nand each of them uses its ingredients as usual.\nOFF: the step ends as soon as its goal is reached, and the rest of the brew is lost.\nThe game's Stop button, and a goal like \"only this many are left\", still end it at once.");
-        _finishBrew.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
         _finishBrew.Toggled += on => { if (!_syncing) Queue.SetFinishBrew(on); };
-        _optionsBox.AddChild(_finishBrew);
+        optionRow.AddChild(_finishBrew);
+        _steadyBar.TooltipText = Lang.T("window.steady_bar.tip", "For loops and short steps.\nON: while the queue runs, the game's bottom bar (items and XP per hour, time left) stays open between two steps,\nits parts keep their place, and its rates cover the whole tracking period chosen in the bar, not only the current action.\nOFF: the bar starts over with each step, as the game does it.");
+        _steadyBar.Toggled += on => { if (!_syncing) Queue.SetSteadyBar(on); };
+        optionRow.AddChild(_steadyBar);
+        // -- the idle action
+        var idleRow = new HBoxContainer();
+        idleRow.AddThemeConstantOverride("separation", 10);
+        _idleLabel.MouseFilter = Control.MouseFilterEnum.Stop;
+        idleRow.AddChild(_idleLabel);
+        _idleSkill.ItemSelected += i => { if (!_syncing) { if (i <= 0) Queue.SetIdle(null); else { FillIdleTargets(null); PickIdle(); } } };
+        _idleTarget.Picked += _ => PickIdle();
+        _idleTarget.Control.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _idleTarget.Control.CustomMinimumSize = new Vector2(220, 0);
+        idleRow.AddChild(_idleSkill);
+        idleRow.AddChild(_idleTarget.Control);
+        Button idleNow = MakeButton(Lang.T("window.use_my_current_action", "Use my current action"), UseCurrentForIdle);
+        idleNow.TooltipText = Lang.T("window.uses_skill_action_your_character", "Uses the skill and the action your character is performing right now.");
+        idleRow.AddChild(idleNow);
+        // (what belongs to the idle action stands beside it, or below it in a narrow window)
+        HFlowContainer idleLine = SideBySideRow(10);
+        idleLine.AddChild(idleRow);
+        _idleAlways.Toggled += on => { if (!_syncing) Queue.SetIdleAlways(on); };
+        idleLine.AddChild(_idleAlways);
+        _optionsBox.AddChild(idleLine);
+        void StretchIdle() => idleRow.SizeFlagsHorizontal = _idleTarget.Control.Visible ? Control.SizeFlags.ExpandFill : Control.SizeFlags.ShrinkBegin;
+        _idleTarget.Control.VisibilityChanged += StretchIdle;
+        StretchIdle();
+        PaintIdleWords();
         _idleState.Visible = false;
         _optionsBox.AddChild(_idleState);
 
@@ -721,7 +729,7 @@ public sealed partial class QueueWindow
         var optionsHead = new HBoxContainer();
         optionsHead.AddThemeConstantOverride("separation", 10);
         _optionsToggle.Flat = true;
-        _optionsToggle.TooltipText = Lang.T("window.queue_options.tip", "What the character does while the queue waits and after it, the game's Create button, a stop for the whole queue\nand a saved queue to go on with. Set once, used every time.");
+        _optionsToggle.TooltipText = Lang.T("window.queue_options.tip", "What the character does when the queue is done, the game's Create button, a stop for the whole queue\nand a saved queue to go on with. Set once, used every time.");
         _optionsToggle.Pressed += () => { s_optionsOpen = !s_optionsOpen; PaintOptions(); };
         optionsHead.AddChild(_optionsToggle);
         _optionsSummary.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
@@ -743,7 +751,7 @@ public sealed partial class QueueWindow
         stopRow.AddThemeConstantOverride("separation", 10);
         Label stopLabel = Style.Label(Lang.T("window.stop_queue_when", "Stop the queue when"), Style.Muted);
         stopLabel.MouseFilter = Control.MouseFilterEnum.Stop;
-        stopLabel.TooltipText = Lang.T("window.once_reached_every_step_stops", "Once this is reached, every step stops and the queue ends, also with \"Repeat the queue\" on\nand in lanes. The action under \"While waiting, and when done, do\" then takes over (or the saved queue below).\nE.g. thieve, fish and cook round after round until 1 Bandit Gloves is in the bank, then stop.\n\"at once\" stops in the middle of a step; \"when a round is over\" lets the round finish first (the sale at the end still happens).");
+        stopLabel.TooltipText = Lang.T("window.once_reached_every_step_stops", "Once this is reached, every step stops and the queue ends, also with \"Repeat the queue\" on\nand in lanes. The action you picked for when the queue is done then takes over (or the saved queue you picked).\nE.g. thieve, fish and cook round after round until 1 Bandit Gloves is in the bank, then stop.\n\"at once\" stops in the middle of a step; \"when a round is over\" lets the round finish first (the sale at the end still happens).");
         stopRow.AddChild(stopLabel);
         _stopPick.TooltipText = stopLabel.TooltipText;
         _stopPick.AddItem(Lang.T("window.never_steps_decide", "never: the steps decide"), NeverId);
@@ -782,20 +790,26 @@ public sealed partial class QueueWindow
             if (Queue.StopWhen is { } g) Say(StopSaid(g));
         };
         stopRow.AddChild(_stopTiming);
-        _optionsBox.AddChild(stopRow);
+        // (the stop and what comes after it: side by side too; a mastery task's long list still takes the whole line)
+        HFlowContainer endRow = SideBySideRow(24);
+        endRow.AddChild(stopRow);
+        _optionsBox.AddChild(endRow);
+        void Stretch() => stopRow.SizeFlagsHorizontal = _stopTask.Control.Visible ? Control.SizeFlags.ExpandFill : Control.SizeFlags.ShrinkBegin;
+        _stopTask.Control.VisibilityChanged += Stretch;
         StopKindShown(fresh: false);
+        Stretch();
 
         // -- what comes after the queue (0.13.0, by madmousepad)
         var thenRow = new HBoxContainer();
         thenRow.AddThemeConstantOverride("separation", 10);
         Label thenLabel = Style.Label(Lang.T("window.then_start_saved_queue", "When it ends, start the saved queue"), Style.Muted);
         thenLabel.MouseFilter = Control.MouseFilterEnum.Stop;
-        thenLabel.TooltipText = Lang.T("window.saved_queue_start_from_first", "A saved queue to start from its first step once this queue has ended: its steps are done\n(\"Repeat the queue\" off), or its own stop above was reached. Pausing, emptying or stopping it yourself does not count.\nA queue never starts itself again this way. Nothing: the idle action above takes over, as before.");
+        thenLabel.TooltipText = Lang.T("window.saved_queue_start_from_first", "A saved queue to start from its first step once this queue has ended: its steps are done\n(\"Repeat the queue\" off), or its own stop (\"Stop the queue when\") was reached. Pausing, emptying or stopping it yourself does not count.\nA queue never starts itself again this way. Nothing: the action you picked for when the queue is done takes over.");
         thenRow.AddChild(thenLabel);
         _thenPick.TooltipText = thenLabel.TooltipText;
         _thenPick.ItemSelected += i => { if (!_syncing) PickThen((int)i); };
         thenRow.AddChild(_thenPick);
-        _optionsBox.AddChild(thenRow);
+        endRow.AddChild(thenRow);
         PaintOptions();
 
         // ---- footer
@@ -1846,6 +1860,26 @@ public sealed partial class QueueWindow
     /// <summary>What the stop row shows: "kind|amount|item|skill|currency" (kind -1: never).</summary>
     public string StopShown => $"{(_stopPick.Selected < 0 ? -2 : StopKindPicked is { } k ? (int)k : -1)}|{_stopAmount.Value}|{_stopItem.SelectedKey}|{(_stopLevel.Visible && _stopLevel.Selected >= 0 ? _levelSkills[_stopLevel.Selected] : "")}|{(_stopCurrency.Visible && _stopCurrency.Selected >= 0 ? _stopCurrency.GetItemMetadata(_stopCurrency.Selected).AsString() : "")}";
 
+    /// <summary>Several actions can run at once (the Multitask mod's slots are on), or the queue is in lanes.</summary>
+    static bool SeveralAtOnce => Targets.MultitaskCapacity() > 1 || Queue.LaneMode;
+
+    /// <summary>
+    /// The idle action's words. One action at a time, steps run one after another and there is never a free place beside
+    /// them: the action then only runs once the queue is done, and its label says no more than that.
+    /// </summary>
+    void PaintIdleWords()
+    {
+        bool waits = SeveralAtOnce;
+        _idleWaits = waits;
+        _idleLabel.Text = waits ? Lang.T("window.while_waiting_when_done_do", "While waiting, and when done, do") : Lang.T("window.when_done_do", "When done, do");
+        _idleLabel.TooltipText = _idleSkill.TooltipText = waits
+            ? Lang.T("window.your_character_never_stands_still", "Your character never stands still: this runs while every step that is left is waiting\n(for materials, for its skill to be free...) and goes on after the queue has finished.\nIt only takes a free slot, never one of your own actions, and stops when a step needs the place.")
+            : Lang.T("window.when_done_do.tip", "Your character does this once the queue has finished, and keeps going.\nWith the Multitask mod's slots switched on, it also runs while every step that is left is waiting.");
+        _idleAlways.TooltipText = waits
+            ? Lang.T("window.idle_action_above_also_runs", "ON: this action also runs while the queue is paused, finished or not used at all,\nwhenever your character does nothing. Press Stop on it in the game and it waits until you start something yourself.\nOFF: it only runs while the queue runs and after the queue has finished.")
+            : Lang.T("window.idle_always_one.tip", "ON: this action also runs while the queue is paused or not used at all, whenever your character does nothing.\nPress Stop on it in the game and it waits until you start something yourself.\nOFF: it only starts when the queue has finished.");
+    }
+
     /// <summary>
     /// "Side by side" and the lane controls: only worth showing when the Multitask mod has made room for more than
     /// one action (lanes always once the queue uses them). Kept fresh every second: slots can be switched any time.
@@ -1858,7 +1892,8 @@ public sealed partial class QueueWindow
         _side.ButtonPressed = Queue.SideBySide;
         _syncing = false;
         _side.Text = Queue.SideBySide ? Lang.F("window.side_by_side_at_once", "Side by side: {room} at once", ("room", room)) : Lang.T("window.side_by_side_off", "Side by side: OFF");
-        bool lanesShown = room > 1 || Queue.LaneMode;
+        bool lanesShown = SeveralAtOnce;
+        if (_idleWaits != lanesShown) { PaintIdleWords(); PaintOptions(); }
         _lanePick.Visible = _planLanePick.Visible = _laneButton.Visible = lanesShown;
         if (_lanePick.ItemCount != LanesOffered()) OfferLanes(LanesOffered());
         if (_lanePick.Selected < 0) { _lanePick.Select(0); _planLanePick.Select(0); }
@@ -4176,6 +4211,15 @@ public sealed partial class QueueWindow
 
 
 
+    /// <summary>A row that goes on in the next line when the window is too narrow for all of it.</summary>
+    static HFlowContainer SideBySideRow(int gap)
+    {
+        var row = new HFlowContainer();
+        row.AddThemeConstantOverride("h_separation", gap);
+        row.AddThemeConstantOverride("v_separation", 8);
+        return row;
+    }
+
     /// <summary>"Queue options" (0.25.3): open or closed, and one line saying what is set in it.</summary>
     void PaintOptions()
     {
@@ -4183,13 +4227,15 @@ public sealed partial class QueueWindow
         _optionsToggle.Text = (s_optionsOpen ? "v  " : ">  ") + Lang.T("window.queue_options", "Queue options");
         var parts = new List<string>();
         if (Queue.Idle is { } idle) parts.Add(Queue.IdleAlways ? Lang.F("window.options.idle_always", "when there is nothing to do: {name}", ("name", Queue.Shown(idle)))
-            : Lang.F("window.options.idle_2", "while waiting and after: {name}", ("name", Queue.Shown(idle))));
+            : SeveralAtOnce ? Lang.F("window.options.idle_2", "while waiting and after: {name}", ("name", Queue.Shown(idle)))
+            : Lang.F("window.options.idle_after", "when done: {name}", ("name", Queue.Shown(idle))));
         if (Queue.StopWhen is { } stop) parts.Add(Queue.StopAtEnd ? Lang.F("window.options.stop_round", "stops after the round in which {stop}", ("stop", Queue.StopText(stop)))
             : Lang.F("window.options.stop", "stops when {stop}", ("stop", Queue.StopText(stop))));
         if (Queue.Then != "") parts.Add(Lang.F("window.options.then", "then: {name}", ("name", Queue.Shown(Queue.Then))));
         if (Queue.GameCreate) parts.Add(Lang.T("window.options.create", "Create adds to the queue"));
         if (Queue.HideQueueButton) parts.Add(Lang.T("window.options.no_queue_button", "\"+ Queue\" is hidden"));
         if (Queue.FinishBrew) parts.Add(Lang.T("window.options.finish_brew", "finishes Herblore brews"));
+        if (Queue.SteadyBar) parts.Add(Lang.T("window.options.steady_bar", "steady bottom bar"));
         _optionsSummary.Text = parts.Count == 0 ? Lang.T("window.options.none", "nothing set") : string.Join("  ·  ", parts);
         _optionsSummary.TooltipText = _optionsSummary.Text;
     }
@@ -4486,6 +4532,7 @@ public sealed partial class QueueWindow
         _gameCreate.ButtonPressed = Queue.GameCreate;
         _queueButton.ButtonPressed = !Queue.HideQueueButton;
         _finishBrew.ButtonPressed = Queue.FinishBrew;
+        _steadyBar.ButtonPressed = Queue.SteadyBar;
         _addTop.ButtonPressed = Queue.AddTop;
         _syncing = false;
         PaintAddLabels();
