@@ -37,7 +37,9 @@ public enum Until { Stops, Item, Level, Minutes, ItemLeft, Made, Times, Spent, N
     Currency,
     // The toolbelt holding at least N of an item, or fewer than N: an "only if", and a "Loop until" step's goal. "At least"
     // is also a plain step's goal for what it puts in the toolbelt as it makes it (Step.ToToolbelt; see Queue.OwnBeltGoal).
-    ToolAtLeast, ToolBelow }   // new kinds go at the end: saved queues store the number
+    ToolAtLeast, ToolBelow,
+    // A fight's goal: only N Prayer Points left (its prayers use them up).
+    PrayerLeft }   // new kinds go at the end: saved queues store the number
 
 /// <summary>
 /// One goal of a step and what it counts from. A step is a goal itself; <see cref="Step.Or"/> is its second one.
@@ -385,6 +387,7 @@ public sealed class Step : IGoal
         Until.Event => Lang.P("goal.event", amount, "until {event} is seen", "until {event} is seen {count:N0} times", ("event", subjectName)),
         Until.Mastery => Lang.F("goal.mastery", "until the mastery task \"{task}\" is complete", ("task", Mastery.NameOf(subject, subjectName))),
         Until.FoodRunsOut => Lang.T("goal.food_runs_out", "until the food runs out"),
+        Until.PrayerLeft => amount <= 0 ? Lang.T("goal.prayer_left_none", "until no Prayer Points are left") : Lang.P("goal.prayer_left", amount, "until only {count:N0} Prayer Point is left", "until only {count:N0} Prayer Points are left"),
         Until.ToolRunsOut => Lang.F("goal.tool_runs_out", "until no {item} is left in the toolbelt", ("item", subjectName)),
         Until.ToolAtLeast => Lang.F("goal.tool", "until the toolbelt holds {amount:N0} {item}", ("amount", amount), ("item", subjectName)),
         Until.ToolBelow => Lang.F("goal.tool_below", "until the toolbelt holds fewer than {amount:N0} {item}", ("amount", amount), ("item", subjectName)),
@@ -2975,6 +2978,7 @@ public static partial class Queue
                 Until.FoodRunsOut => FoodSlot(game, step.Entity)?.SelectedFood?.Item is { } food
                     ? Lang.F("queue.done_no_left_bank_food", "done: no {food} left in the bank (its food), nothing to do", ("food", food.DisplayName.GetPluralText(2)))
                     : Lang.T("queue.done_no_food_selected_nothing", "done: no food is selected for it, nothing to do"),
+                Until.PrayerLeft => Lang.F("queue.done_prayer_left_nothing", "done: already only {owned:N0} Prayer Points left, nothing to do", ("owned", PrayerPoints(game))),
                 Until.ToolRunsOut => Lang.F("queue.done_none_toolbelt_nothing", "done: no {item} is in the toolbelt, nothing to do", ("item", already.SubjectName)),
                 Until.ToolAtLeast when movedIn => DoneText(game, step),
                 Until.ToolAtLeast => Lang.F("queue.done_toolbelt_already_holds", "done: the toolbelt already holds {count:N0} {item}, nothing to do", ("count", InToolbelts(game, already.Subject)), ("item", already.SubjectName)),
@@ -4211,6 +4215,9 @@ public static partial class Queue
     static long Money(Game game, IGoal g) =>
         CurrencyOf(game, g.Subject) is { } currency ? Bank(game)?.Wallet.GetQuantity(currency) ?? 0 : 0;
 
+    static long PrayerPoints(Game game) =>
+        CurrencyOf(game, "MelvorBase:PrayerPoints") is { } points ? Bank(game)?.Wallet.GetQuantity(points) ?? 0 : 0;
+
     /// <summary>For the window: the game's currencies (id and name), gold first.</summary>
     public static List<(string Id, string Name)> Currencies(Game game)
     {
@@ -4634,6 +4641,7 @@ public static partial class Queue
         Until.Event => Seen(step, g) >= g.Amount,
         Until.Mastery => Mastery.Find(g.Subject) is { Done: true },
         Until.FoodRunsOut => FoodLeft(game, step) == 0,   // (a skill with no food slot never runs out)
+        Until.PrayerLeft => PrayerPoints(game) <= g.Amount,
         Until.ToolRunsOut => ToolLeft(game, step, g) == 0,   // (nor does an item no toolbelt takes)
         Until.Currency => CurrencyOf(game, g.Subject) != null && Money(game, g) >= g.Amount,
         Until.ToolAtLeast => InToolbelts(game, g.Subject) >= BeltTarget(game, g),   // (what the step puts in as it makes it: see OwnBeltGoal)
@@ -4641,7 +4649,7 @@ public static partial class Queue
     };
 
     /// <summary>Goals that read a number off the game (the bank, a level, a constellation): already reached before the step starts means nothing to do.</summary>
-    static bool ReadsTheGame(IGoal g) => g.Until is Until.Item or Until.Level or Until.ItemLeft or Until.Nodes or Until.Mastery or Until.FoodRunsOut or Until.ToolRunsOut or Until.Currency or Until.ToolAtLeast;
+    static bool ReadsTheGame(IGoal g) => g.Until is Until.Item or Until.Level or Until.ItemLeft or Until.Nodes or Until.Mastery or Until.FoodRunsOut or Until.ToolRunsOut or Until.Currency or Until.ToolAtLeast or Until.PrayerLeft;
 
     /// <summary>"done" with the reason when the step's second goal ended it (the first one is the plain "done").</summary>
     static string DoneText(Game game, Step step) =>
@@ -4687,6 +4695,7 @@ public static partial class Queue
         Until.Event => $"{g.SubjectName} {Seen(step, g):N0} / {g.Amount:N0}",
         Until.Mastery => Mastery.Find(g.Subject) is { } task ? Lang.F("queue.mastery_task", "mastery task {progressText}", ("progressText", Mastery.ProgressText(task))) : Lang.T("queue.mastery_task_not_game", "mastery task not in this game"),
         Until.FoodRunsOut => FoodText(game, step),
+        Until.PrayerLeft => Lang.F("progress.prayer_left", "{owned:N0} Prayer Points left, stops at {amount:N0}", ("owned", PrayerPoints(game)), ("amount", g.Amount)),
         Until.ToolRunsOut => ToolText(game, step, g),
         Until.ToolAtLeast => step.HasOthers
             ? Lang.F("progress.tool_named", "{now:N0} / {amount:N0} {item} in the toolbelt", ("now", InToolbelts(game, g.Subject)), ("amount", g.Amount), ("item", g.SubjectName))
