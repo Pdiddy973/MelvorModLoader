@@ -102,7 +102,7 @@ public static class Hotkeys
     /// <summary>The window whose new key is being waited for ("Press a key..."), or null.</summary>
     public static ModWindow? Capturing => s_capturing;
     /// <summary>True while any mod pauses the keys with <see cref="ModContext.HotkeysPaused"/>. A mod that reads a key
-    /// of its own can leave it alone then, too. Added in loader 0.3.3.</summary>
+    /// of its own can leave it alone then, too, and count it as held until the pause ends. Added in loader 0.3.3.</summary>
     public static bool Paused => s_paused.Count > 0;
 
     static string FilePath => Path.Combine(Bootstrap.ModsDir, "hotkeys.json");
